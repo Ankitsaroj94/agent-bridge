@@ -1,0 +1,236 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=6,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mac screen</title>
+<style>
+:root{--bg:#000;--bar:#16181d;--fg:#e8eaed;--mut:#9aa0a6;--btn:#262a31;--on:#4f8cff;--bad:#ff453a;--ok:#34c759}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px -apple-system,system-ui,sans-serif}
+#top{position:sticky;top:0;z-index:5;display:flex;gap:6px;align-items:center;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));background:var(--bar)}
+#dot{width:9px;height:9px;border-radius:50%;background:var(--bad);flex:none}
+#dot.ok{background:var(--ok)}
+#info{flex:1;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#wrap{position:relative;padding-bottom:150px}
+#scr{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;min-height:40vh;background:#111}
+#ring{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid var(--on);border-radius:50%;pointer-events:none;opacity:0;transition:opacity .35s}
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--bar);padding:6px 6px max(6px,env(safe-area-inset-bottom))}
+.row{display:flex;gap:5px;margin:4px 0;overflow-x:auto}
+button,select{flex:1 0 auto;min-width:42px;height:40px;border:0;border-radius:10px;background:var(--btn);color:var(--fg);font-size:15px;padding:0 8px}
+button.on{background:var(--on);color:#fff}
+#end{background:var(--bad);color:#fff;flex:none}
+#kb{display:none;gap:5px}
+#kb.show{display:flex}
+#kb input{flex:1;min-width:0;height:40px;border-radius:10px;border:0;padding:0 10px;font-size:16px;background:#fff;color:#000}
+#over{position:fixed;inset:0;z-index:9;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(0,0,0,.88);font-size:18px}
+#over.show{display:flex}
+#warn{display:none;background:#5c3b00;color:#ffd58a;padding:6px 10px;font-size:13px}
+#warn.show{display:block}
+</style>
+</head>
+<body>
+<div id="top">
+  <span id="dot"></span><span id="info">Connecting…</span>
+  <select id="q" title="Quality"></select>
+  <button id="end">End</button>
+</div>
+<div id="warn"></div>
+<div id="wrap"><img id="scr" alt=""><div id="ring"></div></div>
+<div id="bar">
+  <div class="row" id="kb"><input id="txt" placeholder="Type, then Send" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button id="send">Send</button><button id="sendret">Send ⏎</button></div>
+  <div class="row">
+    <button data-mode="tap" class="on">👆 Tap</button><button data-mode="drag">✋ Drag</button><button data-mode="scroll">↕️ Scroll</button><button id="rc">🖱 Right</button><button id="kbtn">⌨️</button>
+  </div>
+  <div class="row">
+    <button data-mod="cmd">⌘</button><button data-mod="alt">⌥</button><button data-mod="ctrl">⌃</button><button data-mod="shift">⇧</button>
+    <button data-key="escape">esc</button><button data-key="tab">⇥</button><button data-key="return">⏎</button><button data-key="delete">⌫</button>
+  </div>
+  <div class="row">
+    <button data-key="left">←</button><button data-key="up">↑</button><button data-key="down">↓</button><button data-key="right">→</button>
+    <button data-combo="cmd+tab">⌘⇥</button><button data-combo="cmd+space">⌘␣</button><button data-combo="cmd+c">⌘C</button><button data-combo="cmd+v">⌘V</button><button data-combo="cmd+z">⌘Z</button>
+    <button data-media="play">⏯</button><button data-media="vol_down">🔉</button><button data-media="vol_up">🔊</button>
+  </div>
+</div>
+<div id="over"><div id="overmsg"></div></div>
+<script>
+const CFG = {{CFG}};
+const base = location.pathname.replace(/\/$/, '');
+const $ = id => document.getElementById(id);
+const scr = $('scr'), ring = $('ring'), info = $('info'), dot = $('dot');
+let ws = null, ended = false, mode = 'tap', rightNext = false, mods = new Set(), rtt = null;
+
+function overlay(msg) { $('overmsg').innerHTML = msg; $('over').classList.add('show'); }
+function finish(msg) { ended = true; scr.src = ''; if (ws) ws.close(); overlay(msg); }
+
+// ---------- websocket for input ----------
+function connect() {
+  if (ended) return;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}${base}/ws`);
+  ws.onopen = () => { dot.classList.add('ok'); ping(); };
+  ws.onclose = () => { dot.classList.remove('ok'); if (!ended) setTimeout(checkAlive, 1500); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'info') {
+      const w = [];
+      if (!m.sr) w.push('Screen Recording permission missing: the screen may be blank.');
+      if (!m.ax) w.push('Accessibility permission missing: view only, taps and keys will not work.');
+      $('warn').textContent = w.join(' '); $('warn').classList.toggle('show', w.length > 0);
+      $('q').value = m.preset;
+    } else if (m.type === 'pong') { rtt = Date.now() - m.ts; status(); }
+    else if (m.type === 'expired') finish('⏱ This remote session ended.<br>Ask the bot for a new link.');
+    else if (m.type === 'error') { info.textContent = '⚠️ ' + m.msg; }
+  };
+}
+async function checkAlive() {
+  try {
+    const r = await fetch(base, { method: 'HEAD' });
+    if (r.status === 410) return finish('⏱ This remote session ended.<br>Ask the bot for a new link.');
+  } catch (e) { /* offline: keep retrying */ }
+  connect();
+}
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function ping() { send({ t: 'ping', ts: Date.now() }); }
+setInterval(ping, 3000);
+function status() { info.textContent = `Live · ${rtt == null ? '…' : rtt + ' ms'}${mode !== 'tap' ? ' · ' + mode : ''}`; }
+
+// ---------- screen: MJPEG stream, or frame polling as a fallback ----------
+let polling = false;
+function startStream() { scr.src = `${base}/stream?ts=${Date.now()}`; }
+scr.onerror = () => { if (!ended) { if (!polling) startPolling(); } };
+setTimeout(() => { if (!scr.naturalWidth && !ended && !polling) startPolling(); }, 6000);
+async function startPolling() {
+  polling = true; let after = 0, prev = null;
+  while (!ended) {
+    try {
+      const r = await fetch(`${base}/frame.jpg?after=${after}`, { cache: 'no-store' });
+      if (r.status === 410) return finish('⏱ This remote session ended.<br>Ask the bot for a new link.');
+      if (!r.ok) { await new Promise(s => setTimeout(s, 1000)); continue; }
+      after = +r.headers.get('X-Frame') || after;
+      const url = URL.createObjectURL(await r.blob());
+      scr.src = url; if (prev) URL.revokeObjectURL(prev); prev = url;
+    } catch (e) { await new Promise(s => setTimeout(s, 1500)); }
+  }
+}
+
+// ---------- coordinates ----------
+function norm(cx, cy) {
+  const r = scr.getBoundingClientRect();
+  return { x: (cx - r.left) / r.width, y: (cy - r.top) / r.height };
+}
+function flash(cx, cy) {
+  const w = $('wrap').getBoundingClientRect();
+  ring.style.left = (cx - w.left) + 'px'; ring.style.top = (cy - w.top) + 'px';
+  ring.style.transition = 'none'; ring.style.opacity = 1;
+  requestAnimationFrame(() => { ring.style.transition = 'opacity .35s'; ring.style.opacity = 0; });
+}
+let lastTap = { t: 0, x: 0, y: 0 };
+function doClick(cx, cy, forceRight) {
+  const p = norm(cx, cy);
+  if (p.x < 0 || p.y < 0 || p.x > 1 || p.y > 1) return;
+  const right = forceRight || rightNext;
+  const now = Date.now();
+  const dbl = !right && now - lastTap.t < 350 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 30;
+  send({ t: 'click', x: p.x, y: p.y, button: right ? 'right' : 'left', count: dbl ? 2 : 1 });
+  lastTap = dbl ? { t: 0, x: 0, y: 0 } : { t: now, x: cx, y: cy };
+  if (rightNext) { rightNext = false; $('rc').classList.remove('on'); }
+  flash(cx, cy);
+}
+
+// ---------- touch gestures ----------
+let tStart = null, moved = false, longT = null, longDone = false, dragging = false, lastMove = 0, lastTouchAt = 0;
+scr.addEventListener('touchstart', e => {
+  lastTouchAt = Date.now();
+  if (e.touches.length !== 1) { clearTimeout(longT); tStart = null; return; }  // 2 fingers: native pinch/pan
+  const t = e.touches[0];
+  tStart = { x: t.clientX, y: t.clientY, lx: t.clientX, ly: t.clientY };
+  moved = false; longDone = false; dragging = false;
+  if (mode === 'drag' || mode === 'scroll') e.preventDefault();
+  clearTimeout(longT);
+  if (mode === 'tap') longT = setTimeout(() => { longDone = true; doClick(tStart.x, tStart.y, true); }, 550);
+}, { passive: false });
+
+scr.addEventListener('touchmove', e => {
+  if (!tStart || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  if (Math.hypot(t.clientX - tStart.x, t.clientY - tStart.y) > 10) { moved = true; clearTimeout(longT); }
+  if (mode === 'drag') {
+    e.preventDefault();
+    const now = Date.now();
+    if (!dragging && moved) { const p = norm(tStart.x, tStart.y); send({ t: 'drag', phase: 'start', x: p.x, y: p.y }); dragging = true; }
+    if (dragging && now - lastMove > 30) { const p = norm(t.clientX, t.clientY); send({ t: 'drag', phase: 'move', x: p.x, y: p.y }); lastMove = now; }
+  } else if (mode === 'scroll') {
+    e.preventDefault();
+    const dx = tStart.lx - t.clientX, dy = tStart.ly - t.clientY;
+    if (Math.abs(dx) + Math.abs(dy) > 4) { send({ t: 'scroll', dx: dx * 2, dy: dy * 2 }); tStart.lx = t.clientX; tStart.ly = t.clientY; }
+  }
+}, { passive: false });
+
+scr.addEventListener('touchend', e => {
+  clearTimeout(longT);
+  if (!tStart) return;
+  const ct = e.changedTouches[0];
+  if (mode === 'drag' && dragging) {
+    const p = norm(ct.clientX, ct.clientY); send({ t: 'drag', phase: 'end', x: p.x, y: p.y });
+  } else if (!moved && !longDone) {
+    e.preventDefault();
+    doClick(tStart.x, tStart.y, false);
+  }
+  tStart = null; dragging = false;
+}, { passive: false });
+
+// ---------- mouse (when opened on a computer) ----------
+scr.addEventListener('mousedown', e => { if (Date.now() - lastTouchAt < 800) return; e.preventDefault(); doClick(e.clientX, e.clientY, e.button === 2); });
+scr.addEventListener('contextmenu', e => e.preventDefault());
+scr.addEventListener('wheel', e => { e.preventDefault(); send({ t: 'scroll', dx: e.deltaX, dy: e.deltaY }); }, { passive: false });
+
+// ---------- toolbar ----------
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
+  status();
+});
+$('rc').onclick = () => { rightNext = !rightNext; $('rc').classList.toggle('on', rightNext); };
+document.querySelectorAll('[data-mod]').forEach(b => b.onclick = () => {
+  const m = b.dataset.mod; mods.has(m) ? mods.delete(m) : mods.add(m); b.classList.toggle('on', mods.has(m));
+});
+function clearMods() { mods.clear(); document.querySelectorAll('[data-mod]').forEach(b => b.classList.remove('on')); }
+function key(k, extra) { send({ t: 'key', key: k, mods: [...new Set([...mods, ...(extra || [])])] }); clearMods(); }
+document.querySelectorAll('[data-key]').forEach(b => b.onclick = () => key(b.dataset.key));
+document.querySelectorAll('[data-combo]').forEach(b => b.onclick = () => {
+  const parts = b.dataset.combo.split('+'); key(parts.pop(), parts);
+});
+document.querySelectorAll('[data-media]').forEach(b => b.onclick = () => send({ t: 'media', key: b.dataset.media }));
+$('kbtn').onclick = () => { const kb = $('kb'); kb.classList.toggle('show'); $('kbtn').classList.toggle('on'); if (kb.classList.contains('show')) $('txt').focus(); };
+function sendText(withReturn) {
+  const v = $('txt').value;
+  if (mods.size && v.length === 1) key(v.toLowerCase());       // e.g. ⌘ + w
+  else if (v) send({ t: 'text', text: v });
+  if (withReturn) send({ t: 'key', key: 'return', mods: [] });
+  $('txt').value = '';
+}
+$('send').onclick = () => sendText(false);
+$('sendret').onclick = () => sendText(true);
+$('txt').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); sendText(true); }
+  else if (e.key === 'Backspace' && !$('txt').value) { e.preventDefault(); key('delete'); }
+});
+CFG.presets.forEach(p => $('q').add(new Option({ low: 'Low', med: 'Medium', high: 'High' }[p] || p, p)));
+$('q').value = CFG.preset;
+$('q').onchange = () => send({ t: 'quality', preset: $('q').value });
+$('end').onclick = async () => {
+  if (!confirm('End the remote session? This link will stop working.')) return;
+  try { await fetch(`${base}/end`, { method: 'POST' }); } catch (e) {}
+  finish('🛑 Remote session ended.');
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !ended && !polling) startStream();
+});
+
+startStream();
+connect();
+</script>
+</body>
+</html>

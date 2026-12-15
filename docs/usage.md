@@ -1,0 +1,92 @@
+# Using Agent Bridge
+
+Everything here works from the Telegram chat with your bot. Commands are listed in the
+[README](../README.md#bot-commands); this page explains how the pieces behave.
+
+## Tasks
+
+- **Pick a project** with `/projects` (git repos under `PROJECTS_ROOT`), `/use shop` (fuzzy), `/use ~/any/folder`,
+  or `/browse` → *✅ Work in this folder*.
+- **Send a task** as a normal message. The bot answers 🚀 *Working on it…*, then shows:
+  - 📋 a **checklist** (Claude keeps it current: plan → implement → verify → report),
+  - ⚙️ an **activity** card (each tool call),
+  - 🔐 **approval prompts** when needed,
+  - ✅ a **final report** with model, time and turns.
+- **Follow-ups** go to the same session. `/new` starts fresh. `/stop` interrupts the task and clears the queue.
+- **Several projects at once:** each project has its own session and queue, so you can switch with `/use` and keep going.
+- **Attach files:** send a photo, screenshot, PDF or voice note. It's saved to `~/Downloads/Telegram` and
+  attached to your next task ("fix the layout in this screenshot"). Add a caption to start a task right away.
+
+### Claude or Cursor (`/model`)
+| Engine | What happens to a task |
+|---|---|
+| 🟠 **Claude** (default) | Claude Code plans, does complex work itself, hands small, well-defined edits to Cursor (`delegate_to_cursor`), reviews Cursor's diff and runs the tests. |
+| 🟣 **Cursor** | The task goes straight to `cursor-agent` with the model you picked (family → model → effort/speed, from your account's live model list). Follow-ups continue the same Cursor chat. |
+
+`/claude <task>` always uses Claude. `/cursor <task>` asks Claude to have Cursor implement it.
+Shortcuts: `/model claude`, `/model cursor`, `/model cursor gpt-5.3-codex`. Your choice survives restarts.
+
+### Approvals (`/mode`)
+| Mode | Behaviour |
+|---|---|
+| `ask` 🔐 | Every tool call asks: ✅ Allow · ❌ Deny · ✅ Allow all (this task) · ⚡ Skip all · ✍️ Deny + tell why |
+| `edits` ✏️ | File edits are auto-approved; commands and the rest still ask |
+| `yolo` ⚡ | Nothing asks (`/yolo off` to undo) |
+
+Cursor's CLI can't ask before each action, so with the 🟣 Cursor engine in `ask` mode you confirm each
+task once (✅ Run · 📋 Plan only · ❌ Cancel).
+
+## Sessions you start on the Mac (`/local`)
+After `agent-bridge hooks install`, every Claude Code and Cursor session on the Mac reports here:
+
+- a **live card per task**, labelled with tool and project (`🖥 🟠 Claude · api-server`): prompt, tools, file edits;
+- **✅ Done** with the final answer, and **⏳ waiting for you** when it needs input;
+- `/local` lists all of them by project, with buttons:
+  - **🛑 Stop**: the session's next tool call is refused with "stop now", so it wraps up;
+  - **💬 Message**: queued, then handed to the session as its next instruction when the current step finishes.
+
+**When you're away** (no keyboard or mouse input for 3 minutes):
+- permission requests come to Telegram: ✅ Allow · ❌ Deny · 🖥 Ask on the Mac. Touch the Mac and the normal
+  dialog takes over;
+- a finished task waits up to 10 minutes: **reply to its Done message** (or tap 💬 Reply) and your text becomes
+  its next instruction, in the same session.
+
+Limits: already-open sessions report after you restart them. The `cursor-agent` CLI in `-p` mode only fires
+tool/shell hooks, so you see activity but no final answer. The Cursor app reports everything.
+Remove the hooks with `agent-bridge hooks remove`.
+
+## Files
+| | |
+|---|---|
+| `/share <path>` | Link for a file (any size, resumable) or a folder (browsable, "download as .zip"). Paths are relative to the project, or absolute or `~/…`. |
+| `/browse` → tap a file | 📲 Send via Telegram (≤ 50 MB) · 🔗 Share link · 🤖 Give to Claude |
+| `/upload` | Upload page for files of any size, phone → `~/Downloads/Telegram`. The bot tells you when they arrive and attaches them to your next task. |
+| `/links` | Every active link with ❌ Revoke |
+
+Links need Tailscale on the phone. They expire after `SHARE_TTL_H` hours (default 24).
+Claude can create links too: ask "send me the release APK" and it uses `share_link` for anything over 50 MB.
+
+## Live screen (`/remote`)
+Opens in the phone's browser.
+
+| Gesture / button | Action |
+|---|---|
+| tap · double-tap · long-press | click · double-click · right-click |
+| pinch | zoom (taps stay accurate) |
+| ✋ Drag / ↕️ Scroll modes | one-finger drag becomes mouse drag / scrolling |
+| ⌨️ | type text (Send, or Send ⏎) |
+| ⌘ ⌥ ⌃ ⇧ then a key | shortcuts, e.g. ⌘ then type `w` |
+| ⌘⇥ ⌘␣ ⌘C ⌘V ⌘Z, arrows, esc, ⏎, ⌫ | one-tap keys |
+| ⏯ 🔉 🔊 | media keys |
+| Low / Medium / High | stream quality |
+| End | ends every remote session |
+
+The display is woken when you connect and kept awake while you watch. On the lock screen, macOS ignores
+synthetic typing in the password field, so unlock it yourself first.
+
+## Mac control (`/mac`)
+- 🖥 **Screen & media**: volume (−/+, presets, mute), brightness, ⏮ ⏯ ⏭, screenshot (photo or full-res), open URL, say text aloud
+- 📊 **System**: battery, CPU, RAM, disk, Wi-Fi, LAN and Tailscale IPs, uptime, front app; top processes by CPU or RAM (tap to end one)
+- ⚡ **Power**: lock, display off/wake, keep-awake, sleep / restart / shut down (each asks to confirm)
+- 📋 **Clipboard & camera**: read or set the clipboard, webcam photo, notification on the Mac
+- 🧩 **Apps**: running apps → bring to front or quit; open any app by name

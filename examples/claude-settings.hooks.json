@@ -1,0 +1,81 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" claude",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" claude",
+            "timeout": 660
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" claude",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" claude",
+            "timeout": 660
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" claude",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Send files to Mac</title>
+<style>
+:root{color-scheme:light dark;--bg:#0f1115;--fg:#e8eaed;--mut:#9aa0a6;--card:#1a1d23;--acc:#4f8cff;--ok:#34c759;--bad:#ff453a}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7f9;--fg:#15171a;--mut:#5f6368;--card:#fff;--acc:#2563eb}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,system-ui,sans-serif}
+main{max-width:600px;margin:0 auto;padding:20px}h1{font-size:22px;margin:4px 0}
+.mut{color:var(--mut);font-size:14px;word-break:break-all}
+.drop{display:block;margin:18px 0;padding:34px 16px;border:2px dashed var(--acc);border-radius:16px;text-align:center;background:var(--card);font-weight:600;cursor:pointer}
+.drop input{display:none}
+button{width:100%;padding:15px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-size:17px;font-weight:600}
+button:disabled{opacity:.45}
+.bar{height:10px;background:var(--card);border-radius:6px;overflow:hidden;margin:16px 0 6px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+ul{list-style:none;padding:0}li{background:var(--card);border-radius:10px;padding:10px 12px;margin:6px 0;display:flex;gap:8px}
+li span:first-child{flex:1;word-break:break-all}.ok{color:var(--ok)}.bad{color:var(--bad)}
+</style>
+</head>
+<body><main>
+<h1>📤 Send files to your Mac</h1>
+<div class="mut">Saved to <b>{{DEST}}</b> · link expires in {{LEFT}}</div>
+<label class="drop"><input id="pick" type="file" multiple>📎 Tap to choose files<br><span class="mut" id="picked">Photos, videos, any file, any size</span></label>
+<button id="go" disabled>Upload</button>
+<div class="bar"><i id="prog"></i></div>
+<div class="mut" id="stat"></div>
+<ul id="out"></ul>
+</main>
+<script>
+const pick = document.getElementById('pick'), go = document.getElementById('go'),
+      prog = document.getElementById('prog'), stat = document.getElementById('stat'),
+      out = document.getElementById('out'), picked = document.getElementById('picked');
+const fmt = n => n < 1e6 ? (n / 1e3).toFixed(0) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB';
+pick.onchange = () => {
+  const fs = [...pick.files], total = fs.reduce((a, f) => a + f.size, 0);
+  picked.textContent = fs.length ? `${fs.length} file(s), ${fmt(total)}` : 'Photos, videos, any file, any size';
+  go.disabled = !fs.length;
+};
+go.onclick = () => {
+  const fs = [...pick.files];
+  if (!fs.length) return;
+  const fd = new FormData();
+  fs.forEach(f => fd.append('file', f, f.name));
+  const xhr = new XMLHttpRequest(), t0 = Date.now();
+  xhr.open('POST', location.pathname);
+  xhr.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    const pct = e.loaded / e.total * 100, secs = (Date.now() - t0) / 1000;
+    prog.style.width = pct + '%';
+    stat.textContent = `${pct.toFixed(0)}% · ${fmt(e.loaded)} of ${fmt(e.total)} · ${fmt(e.loaded / Math.max(secs, .1))}/s`;
+  };
+  xhr.onload = () => {
+    go.disabled = false;
+    if (xhr.status === 200) {
+      const r = JSON.parse(xhr.responseText);
+      r.saved.forEach(s => {
+        const li = document.createElement('li'), n = document.createElement('span'), ok = document.createElement('span');
+        n.textContent = s.name; ok.className = 'ok'; ok.textContent = '✅ ' + fmt(s.size);
+        li.append(n, ok); out.prepend(li);
+      });
+      stat.textContent = '✅ Done. The Telegram bot has the details.';
+      pick.value = ''; picked.textContent = 'Choose more files';
+    } else {
+      stat.innerHTML = `<span class="bad">❌ Upload failed (${xhr.status}). ${xhr.status === 410 ? 'The link expired.' : ''}</span>`;
+    }
+  };
+  xhr.onerror = () => { go.disabled = false; stat.innerHTML = '<span class="bad">❌ Network error. Is Tailscale connected?</span>'; };
+  go.disabled = true; prog.style.width = '0';
+  xhr.send(fd);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" cursor"
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" cursor",
+        "timeout": 10
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" cursor",
+        "timeout": 10
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" cursor",
+        "timeout": 660
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" cursor",
+        "timeout": 10
+      }
+    ],
+    "afterAgentResponse": [
+      {
+        "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" cursor",
+        "timeout": 10
+      }
+    ],
+    "stop": [
+      {
+        "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" cursor",
+        "timeout": 660
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "\"/Users/you/agent-bridge/.venv/bin/python\" -I \"/Users/you/agent-bridge/src/agent_bridge/hook_client.py\" cursor"
+      }
+    ]
+  }
+}
