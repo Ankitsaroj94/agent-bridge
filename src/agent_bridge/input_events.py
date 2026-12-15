@@ -68,7 +68,7 @@ def _point(nx: float, ny: float):
     return Q.CGPointMake(b.origin.x + _clamp(nx) * b.size.width, b.origin.y + _clamp(ny) * b.size.height)
 
 
-def _post_mouse(kind: int, pt, button: int = Q.kCGMouseButtonLeft, clicks: int = 1) -> None:
+def _post_mouse(kind: int, pt, button: int = 0, clicks: int = 1) -> None:  # 0 = kCGMouseButtonLeft
     ev = Q.CGEventCreateMouseEvent(None, kind, pt, button)
     Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventClickState, clicks)
     Q.CGEventPost(Q.kCGHIDEventTap, ev)
@@ -124,11 +124,12 @@ KEYCODES: dict[str, int] = {
     "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100,
     "f9": 101, "f10": 109, "f11": 103, "f12": 111,
 }
+# CGEventFlags values (kCGEventFlagMask*), literal so this module imports without Quartz.
 MODS = {
-    "cmd": Q.kCGEventFlagMaskCommand,
-    "alt": Q.kCGEventFlagMaskAlternate,
-    "ctrl": Q.kCGEventFlagMaskControl,
-    "shift": Q.kCGEventFlagMaskShift,
+    "cmd": 0x100000,
+    "alt": 0x80000,
+    "ctrl": 0x40000,
+    "shift": 0x20000,
 }
 
 
