@@ -7,7 +7,10 @@ on:
 
 jobs:
   test:
-    runs-on: macos-latest
+    # Linux runners start immediately; macOS runners often queue for a long time.
+    # The macOS-only parts (Quartz, launchd) are imported lazily, so lint and tests run here too.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

@@ -6,7 +6,10 @@ import ctypes
 import logging
 import time
 
-import Quartz as Q
+try:
+    import Quartz as Q
+except ImportError:  # not macOS (e.g. CI on Linux); event functions are never called there
+    Q = None
 
 log = logging.getLogger(__name__)
 
