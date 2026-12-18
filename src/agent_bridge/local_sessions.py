@@ -24,6 +24,7 @@ from typing import Any
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
+from .config import on_console
 from .telegram_ui import LiveBlock, Messenger, Prompter, clip, esc
 
 log = logging.getLogger(__name__)
@@ -145,7 +146,8 @@ class LocalMonitor:
 
     @staticmethod
     def away() -> bool:
-        return mac_idle_seconds() >= IDLE_S
+        """Nobody at the Mac: idle, or this account isn't the one on the screen (fast user switching)."""
+        return mac_idle_seconds() >= IDLE_S or not on_console()
 
     # ---------- entry point ----------
     async def handle(self, source: str, ev: dict) -> dict:

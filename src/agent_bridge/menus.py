@@ -519,7 +519,7 @@ async def send_upload_link(state: BridgeState) -> None:
 
 async def open_remote(state: BridgeState) -> None:
     assert state.messenger
-    if why := _web_ready(state):
+    if why := _web_ready(state) or mac.off_screen_note():
         await state.messenger.send(why)
         return
     assert state.web

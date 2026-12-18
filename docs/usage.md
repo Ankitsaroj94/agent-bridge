@@ -90,3 +90,35 @@ synthetic typing in the password field, so unlock it yourself first.
 - ⚡ **Power**: lock, display off/wake, keep-awake, sleep / restart / shut down (each asks to confirm)
 - 📋 **Clipboard & camera**: read or set the clipboard, webcam photo, notification on the Mac
 - 🧩 **Apps**: running apps → bring to front or quit; open any app by name
+
+## Two (or more) Mac accounts (`/user`)
+If the Mac has several macOS accounts, one Telegram bot can work in any of them. Send **`/user`** and tap an
+account: from then on tasks, `/projects`, `/use`, `/sh`, `/git`, `/local`, `/status` and the files you send go
+to that account. Replies from each account start with `👤 name ·`, so you always see which one answered.
+
+- **Buttons and replies go back to their sender.** An approval or a "Done" card from one account still works
+  after you switch to the other.
+- **The screen belongs to whoever is on it.** `/screen`, `/remote`, `/vol`, `/lock` and `/mac` always use the
+  account that is on the Mac's screen. macOS needs that account's password to switch the screen, so the bot
+  doesn't do it.
+- **Both accounts must be logged in.** Use fast user switching (the menu-bar user menu or the login window):
+  an account that is logged in keeps running in the background. After a restart, log in to each account once.
+- An account that isn't on the screen counts as "away", so its own Claude Code / Cursor sessions send their
+  permission requests to your phone.
+
+### Setting it up
+One account is the **hub** (it reads Telegram); each other account runs a **node** on its own port.
+
+1. In the hub's account (the one already set up):
+   ```bash
+   uv run agent-bridge users add as-personal      # picks the next free port, e.g. 8766
+   ```
+   It prints the commands for the other account. The setup line holds your bot token, so don't share it.
+2. Log in to the other account, clone Agent Bridge there, `uv sync`, run the printed
+   `agent-bridge setup --node …` line, then `uv run agent-bridge install`. Log in to Claude Code there once
+   (`claude`), and run `agent-bridge hooks install` if you want its local sessions reported too.
+   Grant the macOS permissions to that account's own `.venv/bin/AgentBridge`.
+3. Switch back. In Telegram: `/user` → tap the account.
+
+`agent-bridge users` lists the accounts and whether each one is running; `agent-bridge users remove <name>`
+removes one; `agent-bridge doctor` checks the ports and the shared token.

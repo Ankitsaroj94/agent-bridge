@@ -133,6 +133,8 @@ The buttons at the bottom of the chat (🎛 Menu · 🖥 Local · 📸 Screen ·
 | `/git [args]` · `/sh <cmd>` | Git and shell in the project, no AI |
 | **Sessions you start on the Mac** | |
 | `/local` | All Claude Code / Cursor sessions on the Mac, by project, with 🛑 Stop and 💬 Message |
+| **Mac accounts** | |
+| `/user [name]` | Switch which macOS account gets your tasks (see [two Mac accounts](docs/usage.md#two-or-more-mac-accounts-user)) |
 | **Files** | |
 | `/share <path>` | Download link for a file or folder (any size, resumable, folders as .zip) |
 | `/upload` | Upload page: phone → `~/Downloads/Telegram` |
@@ -155,6 +157,7 @@ agent-bridge start | stop | restart | status
 agent-bridge logs [-f] [-n 100]
 agent-bridge hooks install | remove | status
 agent-bridge doctor
+agent-bridge users [add <name> [--port P] | remove <name>]   # other macOS accounts for /user
 agent-bridge run            # foreground, for development
 ```
 
@@ -195,6 +198,7 @@ Details: [docs/architecture.md](docs/architecture.md).
 | `CLAUDE_MODEL` / `CURSOR_MODEL` | auto | Defaults; `/model` changes them at runtime |
 | `WEB_PORT` | `8765` | File links and the live screen |
 | `SHARE_TTL_H` / `REMOTE_TTL_MIN` | `24` / `60` | How long links stay valid |
+| `BRIDGE_NODES` / `BRIDGE_ROLE` / `RELAY_TOKEN` | (none) | Several Mac accounts on one bot; `agent-bridge users add` sets them |
 
 ## Security
 

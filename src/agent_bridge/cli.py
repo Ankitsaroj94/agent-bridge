@@ -15,6 +15,7 @@ EPILOG = """examples:
   agent-bridge hooks install         report Claude Code / Cursor sessions you start on the Mac
   agent-bridge doctor                check everything and show how to fix problems
   agent-bridge logs -f               follow the log
+  agent-bridge users add as-personal let /user switch to another macOS account on this Mac
 """
 
 
@@ -114,7 +115,97 @@ def cmd_hooks(args: argparse.Namespace) -> int:
 def cmd_setup(args: argparse.Namespace) -> int:
     from .setup_wizard import run
 
-    return run(args.token, args.user_id, args.projects_root, interactive=not args.non_interactive)
+    node = None
+    if args.node:
+        if not (args.name and args.port and args.relay_token):
+            print("❌ --node needs --name, --port and --relay-token (`agent-bridge users add` prints them).")
+            return 1
+        node = {"name": args.name, "port": str(args.port), "relay_token": args.relay_token}
+    return run(args.token, args.user_id, args.projects_root, interactive=not args.non_interactive, node=node)
+
+
+def _ping(port: int, token: str) -> dict | None:
+    import json
+    import urllib.request
+
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/relay/ping", headers={"X-Relay-Token": token})
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.loads(r.read())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def cmd_users(args: argparse.Namespace) -> int:
+    import getpass
+    import secrets
+    import shlex
+
+    from . import service
+    from .config import parse_nodes
+    from .setup_wizard import read_env, write_env
+
+    vals = read_env()
+    if not vals.get("TELEGRAM_BOT_TOKEN"):
+        print("No config yet: run `agent-bridge setup` first.")
+        return 1
+    if vals.get("BRIDGE_ROLE", "").lower() == "node":
+        print("This account is a node: add and list accounts in the hub's account.")
+        return 1
+    me = vals.get("BRIDGE_NAME") or getpass.getuser()
+    my_port = int(vals.get("WEB_PORT") or 8765)
+    nodes = dict(parse_nodes(vals.get("BRIDGE_NODES", "")))
+    token = vals.get("RELAY_TOKEN", "")
+
+    if args.action == "list":
+        print(f"👤 {me} (hub, port {my_port}, this account)")
+        for name, port in nodes.items():
+            info = _ping(port, token) if token else None
+            state = "offline" if not info else "on screen" if info.get("console") else "running"
+            print(f"👤 {name} (node, port {port}): {state}")
+        if not nodes:
+            print("No other accounts. Add one: agent-bridge users add <name>")
+        return 0
+
+    name = (args.name or "").strip()
+    if not name or ":" in name or "," in name:
+        print("❌ Give the account a simple name, e.g. `agent-bridge users add as-personal`.")
+        return 1
+    if args.action == "remove":
+        if nodes.pop(name, None) is None:
+            print(f"No account named {name!r}.")
+            return 1
+    else:
+        if name == me or name in nodes:
+            print(f"❌ {name!r} is already set up.")
+            return 1
+        port = args.port or max([my_port, *nodes.values()]) + 1
+        if port == my_port or port in nodes.values():
+            print(f"❌ Port {port} is already used by another account.")
+            return 1
+        nodes[name] = port
+        token = token or secrets.token_urlsafe(32)
+        vals["RELAY_TOKEN"] = token
+    vals["BRIDGE_NODES"] = ",".join(f"{n}:{p}" for n, p in nodes.items())
+    write_env(vals)
+    if service.plist_path().exists():
+        service.restart()
+        print("🔄 Restarted the bridge.")
+    if args.action == "remove":
+        print(f"✅ Removed {name}. Uninstall the bridge in that account with `agent-bridge uninstall` there.")
+        return 0
+    cmd = ["uv", "run", "agent-bridge", "setup", "--non-interactive", "--node", "--name", name,
+           "--port", str(nodes[name]), "--relay-token", token, "--token", vals["TELEGRAM_BOT_TOKEN"],
+           "--user-id", vals.get("ALLOWED_USER_ID", ""), "--projects-root", "~/Desktop/projects"]
+    print(f"""✅ Added {name} (port {nodes[name]}). Now, in the {name} macOS account:
+  1. Log in to it (fast user switching keeps this account running).
+  2. Clone Agent Bridge there and install it:
+       git clone https://github.com/Ankitsaroj94/agent-bridge.git && cd agent-bridge && uv sync
+  3. Set it up as a node (this line holds your bot token: don't share it):
+       {shlex.join(cmd)}
+  4. uv run agent-bridge install   (and `claude` once to log in; `agent-bridge hooks install` is optional)
+Then in Telegram: /user → {name}.""")
+    return 0
 
 
 def cmd_doctor(_: argparse.Namespace) -> int:
@@ -145,6 +236,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--user-id", help="your numeric Telegram user id (detected if omitted)")
     s.add_argument("--projects-root", help="folder with your git projects")
     s.add_argument("--non-interactive", action="store_true", help="fail instead of asking")
+    s.add_argument("--node", action="store_true", help="this account is a node of a hub in another macOS account")
+    s.add_argument("--name", help="node: this account's name in /user")
+    s.add_argument("--port", type=int, help="node: web port for this account (not the hub's)")
+    s.add_argument("--relay-token", help="node: RELAY_TOKEN from the hub's `agent-bridge users add`")
     s.set_defaults(fn=cmd_setup)
 
     sub.add_parser("run", help="run the bot in the foreground").set_defaults(fn=cmd_run)
@@ -165,6 +260,11 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("action", choices=["install", "remove", "status"])
     h.set_defaults(fn=cmd_hooks)
     sub.add_parser("doctor", help="check the setup and show fixes").set_defaults(fn=cmd_doctor)
+    us = sub.add_parser("users", help="other macOS accounts on this Mac that /user can switch to")
+    us.add_argument("action", nargs="?", choices=["list", "add", "remove"], default="list")
+    us.add_argument("name", nargs="?", help="the account's name in /user (e.g. its macOS user name)")
+    us.add_argument("--port", type=int, help="web port for that account (default: next free one)")
+    us.set_defaults(fn=cmd_users)
     return p
 
 

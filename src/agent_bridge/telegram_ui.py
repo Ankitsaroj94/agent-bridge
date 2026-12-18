@@ -15,6 +15,12 @@ from telegram.error import BadRequest, RetryAfter, TelegramError
 
 log = logging.getLogger(__name__)
 MAX_LEN = 3900
+TAG = ""  # "👤 <b>name</b> · " when several Mac accounts share the bot (set_tag), so replies show their account
+
+
+def set_tag(name: str | None) -> None:
+    global TAG
+    TAG = f"👤 <b>{html.escape(name, quote=False)}</b> · " if name else ""
 
 
 def esc(s: str) -> str:
@@ -33,6 +39,7 @@ class Messenger:
 
     async def send(self, text: str, *, silent: bool = False, markup=None) -> int | None:
         """Send HTML text, split into chunks if needed. Returns the last message id."""
+        text = TAG + text
         chunks = [text[i : i + MAX_LEN] for i in range(0, len(text), MAX_LEN)] or [""]
         mid = None
         for i, chunk in enumerate(chunks):
@@ -80,7 +87,7 @@ class Messenger:
             self.bot.edit_message_text,
             chat_id=self.chat_id,
             message_id=message_id,
-            text=clip(text, MAX_LEN),
+            text=clip(TAG + text, MAX_LEN),
             parse_mode="HTML",
             disable_web_page_preview=True,
             reply_markup=markup,

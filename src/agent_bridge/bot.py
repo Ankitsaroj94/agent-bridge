@@ -4,8 +4,10 @@ and controls the Mac itself (menus, file links, live remote screen)."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -19,17 +21,20 @@ from telegram import (
 )
 from telegram.ext import (
     Application,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
+    TypeHandler,
     filters,
 )
 
 from . import input_events as ie
-from . import mac, menus
-from .config import CONFIG_DIR, load_settings
+from . import mac, menus, telegram_ui
+from .config import CONFIG_DIR, console_user, load_settings, on_console
 from .files import INBOX, TG_DOWNLOAD_LIMIT, human_size, resolve_path, unique_path
+from .relay import OwnedBot, Router, make_bot
 from .state import CLAUDE_MODELS, BridgeState
 from .telegram_ui import Messenger, clip, esc
 from .webserver import WebServer
@@ -68,6 +73,9 @@ HELP = """<b>Agent Bridge</b>: send a task as a normal message and Claude runs i
 
 <b>Quick (no AI)</b>
 • /git [args] · /sh &lt;command&gt;
+
+<b>Mac accounts</b>
+• /user: switch which macOS account gets your tasks (when the bridge runs in more than one)
 
 <b>Control</b>
 • /menu: tap-buttons for everything · /model [claude|cursor &lt;model id&gt;] · /mode · /status · /stop · /yolo on|off
@@ -312,6 +320,76 @@ async def local_action(state: BridgeState, q, data: str) -> None:
             await m.send("Cancelled.", silent=True)
 
 
+# ---------- several Mac accounts (relay.py) ----------
+async def route(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Hub only, runs before every other handler: sends the update to the account it belongs to."""
+    router: Router | None = ctx.bot_data.get("router")
+    if not router:
+        return
+    target = await router.target_for(update)
+    if target == router.me:
+        return
+    if not await router.forward(target, update):
+        note = (f"⚫ <b>{esc(target)}</b> isn't reachable: log in to that Mac account (fast user switching keeps "
+                f"it running) and check its bridge with <code>agent-bridge status</code> there.")
+        if router.active == target:
+            note += f"\nStill set to {esc(target)}: /user {esc(router.me)} switches back."
+        if update.callback_query:
+            with contextlib.suppress(Exception):
+                await update.callback_query.answer(f"{target} is offline")
+        if update.effective_chat:
+            await ctx.bot.send_message(update.effective_chat.id, note, parse_mode="HTML")
+    raise ApplicationHandlerStop
+
+
+async def user_menu(router: Router) -> tuple[str, InlineKeyboardMarkup]:
+    infos = await router.ping_all()
+    lines, rows = ["👤 <b>Mac accounts</b>: tap one to send it your tasks, projects, /sh, /git and files."], []
+    for i, name in enumerate(router.names()):
+        info = {"console": on_console()} if name == router.me else infos.get(name)
+        status = "⚫ offline" if info is None else "🖥 on screen" if info.get("console") else "🟢 running"
+        mark = "✅ " if name == router.active else ""
+        lines.append(f"{mark}<b>{esc(name)}</b>: {status}")
+        rows.append([InlineKeyboardButton(f"{mark}{name}", callback_data=f"usr:{i}")])
+    lines.append("<i>Screenshots, the live screen, volume and lock always use the account on screen.</i>")
+    return "\n".join(lines), InlineKeyboardMarkup(rows)
+
+
+async def switch_user(state: BridgeState, router: Router, name: str) -> None:
+    assert state.messenger
+    router.set_active(name)
+    online = name == router.me or await router.ping(name) is not None
+    await state.messenger.send(
+        f"👤 Now working as <b>{esc(name)}</b>: tasks, projects, /sh, /git and files go to that account."
+        + ("" if online else f"\n⚫ Its bridge isn't reachable yet: log in to {esc(name)} on the Mac.")
+    )
+
+
+async def cmd_user(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    state = await guard(update, ctx)
+    if not state:
+        return
+    router: Router | None = ctx.bot_data.get("router")
+    if not router:
+        await state.messenger.send(
+            f"👤 Only this Mac account (<b>{esc(state.s.name)}</b>) is set up. To add another one, run "
+            "<code>agent-bridge users add &lt;name&gt;</code> here and follow what it prints."
+        )
+        return
+    want = args_text(update)
+    if want:
+        hits = [n for n in router.names() if n.lower() == want.lower()] or [
+            n for n in router.names() if want.lower() in n.lower()]
+        if len(hits) != 1:
+            await state.messenger.send(f"No single account matches {esc(want)}. Accounts: "
+                                       + ", ".join(esc(n) for n in router.names()))
+            return
+        await switch_user(state, router, hits[0])
+        return
+    text, markup = await user_menu(router)
+    await state.messenger.send(text, markup=markup)
+
+
 async def cmd_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     state = await guard(update, ctx)
     if state and not state.prompter.resolve_text("/cancel"):
@@ -377,6 +455,9 @@ async def cmd_status(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         f"Approvals: {MODES[state.mode]}",
         f"Engine: {esc(state.engine_label())}",
     ]
+    if state.s.multi_user:
+        lines.insert(0, f"👤 Mac account: <b>{esc(state.s.name)}</b>"
+                     + ("" if on_console() else f" (on screen: {esc(console_user() or 'login window')})"))
     for name, sess in state.sessions.items():
         if sess.busy:
             secs = int(time.monotonic() - sess.started_at)
@@ -651,6 +732,16 @@ async def on_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         await q.answer()
         return
     data = q.data or ""
+    if data.startswith("usr:"):
+        router: Router | None = ctx.bot_data.get("router")
+        await q.answer()
+        i = int(data[4:]) if data[4:].isdigit() else -1
+        if router and 0 <= i < len(router.names()):
+            await switch_user(state, router, router.names()[i])
+            if q.message:
+                text, markup = await user_menu(router)
+                await state.messenger.edit(q.message.message_id, text, markup)
+        return
     if data.startswith("c:"):
         _, rid, idx = data.split(":")
         ok = state.prompter.resolve_button(rid, int(idx))
@@ -716,6 +807,11 @@ async def on_startup(app: Application) -> None:
             state.project = hits[0]
     state.web = WebServer(state.s, state.shares, state.streamer, make_web_event_handler(state))
     state.web.monitor = state.monitor
+    if state.s.role == "node":
+        async def relay_sink(data: dict) -> None:
+            await app.update_queue.put(Update.de_json(data, app.bot))
+
+        state.web.on_relay = relay_sink
     await state.web.start()
     blocked = []
     for name in ("Desktop", "Documents", "Downloads"):
@@ -751,6 +847,8 @@ async def on_startup(app: Application) -> None:
             silent=True,
             markup=REPLY_KB,
         )
+    if state.s.role == "node":
+        return  # the hub owns the bot's command list
     await app.bot.set_my_commands(
         [
             ("menu", "Tap-button menu"),
@@ -776,6 +874,7 @@ async def on_startup(app: Application) -> None:
             ("clip", "Get / set the clipboard"),
             ("lock", "Lock the Mac"),
             ("local", "Claude/Cursor sessions on the Mac"),
+            ("user", "Switch Mac account"),
             ("perm", "Check permissions + Tailscale"),
             ("model", "Claude or Cursor, and the model"),
             ("mode", "Approval mode"),
@@ -793,6 +892,26 @@ async def on_shutdown(app: Application) -> None:
     state: BridgeState = app.bot_data["state"]
     if state.web:
         await state.web.stop()
+    router: Router | None = app.bot_data.get("router")
+    if router:
+        await router.close()
+    OwnedBot.sent.save()
+
+
+async def run_node(app: Application) -> None:
+    """A node never reads Telegram: the hub forwards its updates to /relay (webserver.py)."""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop.set)
+    async with app:
+        await on_startup(app)
+        await app.start()
+        try:
+            await stop.wait()
+        finally:
+            await app.stop()
+            await on_shutdown(app)
 
 
 def main() -> None:
@@ -801,15 +920,25 @@ def main() -> None:
     settings = load_settings()
     # Keep the Mac awake (on power) for as long as the bridge runs; caffeinate exits with us (-w).
     subprocess.Popen(["/usr/bin/caffeinate", "-is", "-w", str(os.getpid())])
-    app = (
+    node = settings.role == "node"
+    if settings.multi_user:
+        telegram_ui.set_tag(settings.name)
+        if not settings.relay_token:
+            log.error("RELAY_TOKEN is missing: the hub and the other Mac accounts can't talk (agent-bridge users add)")
+    builder = (
         Application.builder()
-        .token(settings.bot_token)
+        .bot(make_bot(settings.bot_token))
         .concurrent_updates(True)  # button taps must be handled while a task waits on them
-        .post_init(on_startup)
-        .post_shutdown(on_shutdown)
-        .build()
     )
+    if node:
+        builder = builder.updater(None)
+    else:
+        builder = builder.post_init(on_startup).post_shutdown(on_shutdown)
+    app = builder.build()
     app.bot_data["state"] = BridgeState(settings)
+    app.bot_data["router"] = Router(settings, (KB_SHOT, KB_REMOTE)) if settings.nodes and not node else None
+    if app.bot_data["router"]:
+        app.add_handler(TypeHandler(Update, route), group=-1)
     commands = {
         ("start", "help"): cmd_start, "projects": cmd_projects, "use": cmd_use, "cursor": cmd_cursor,
         "claude": cmd_claude, "new": cmd_new, "stop": cmd_stop, "status": cmd_status, "yolo": cmd_yolo,
@@ -817,7 +946,7 @@ def main() -> None:
         "plan": cmd_plan, "review": cmd_review, "test": cmd_test, "git": cmd_git, "sh": cmd_sh,
         "share": cmd_share, "upload": cmd_upload, "links": cmd_links, "mac": cmd_mac, "screen": cmd_screen,
         "remote": cmd_remote, "sys": cmd_sys, "vol": cmd_vol, "clip": cmd_clip, "lock": cmd_lock,
-        "perm": cmd_perm, "cancel": cmd_cancel, "local": cmd_local,
+        "perm": cmd_perm, "cancel": cmd_cancel, "local": cmd_local, "user": cmd_user,
     }
     for names, fn in commands.items():
         app.add_handler(CommandHandler(list(names) if isinstance(names, tuple) else names, fn))
@@ -826,6 +955,10 @@ def main() -> None:
     app.add_handler(
         MessageHandler(filters.Document.ALL | filters.PHOTO | filters.VIDEO | filters.AUDIO | filters.VOICE, on_file)
     )
+    if node:
+        log.info("Agent Bridge node %r starting (updates come from the hub; web on :%s)", settings.name, settings.web_port)
+        asyncio.run(run_node(app))
+        return
     log.info("Agent Bridge starting (Telegram long polling; web links on :%s for Tailscale peers only)", settings.web_port)
     app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=False)
 

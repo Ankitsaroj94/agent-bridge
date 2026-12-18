@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import getpass
 import html
 import io
 import ipaddress
@@ -25,7 +26,7 @@ from urllib.parse import quote
 from aiohttp import WSMsgType, web
 
 from . import input_events as ie
-from .config import TAILSCALE_NET, Settings, detect_host
+from .config import TAILSCALE_NET, Settings, detect_host, on_console
 from .files import human_size, inside, is_secret, safe_name, unique_path
 from .screen import PRESETS, ScreenStreamer
 from .shares import Share, ShareRegistry
@@ -38,6 +39,15 @@ EventCb = Callable[..., Awaitable[None]]
 
 
 HOOK_TOKEN_FILE = Path.home() / ".agent-bridge" / "hook_token"
+PORT_FILE = HOOK_TOKEN_FILE.with_name("port")  # read by hook_client.py, so hooks find this account's port
+RelayCb = Callable[[dict], Awaitable[None]]
+
+
+def is_loopback(request: web.Request) -> bool:
+    try:
+        return ipaddress.ip_address((request.remote or "").split("%")[0]).is_loopback
+    except ValueError:
+        return False
 
 
 def ensure_hook_token(path: Path | None = None) -> str:
@@ -101,6 +111,7 @@ class WebServer:
         self.runner: web.AppRunner | None = None
         self.monitor = None  # LocalMonitor: hooks from Claude Code / Cursor sessions on this Mac
         self.hook_token = ensure_hook_token()
+        self.on_relay: RelayCb | None = None  # node: puts updates forwarded by the hub on the bot's queue
         self.app = self._build()
         self.error: str | None = None
 
@@ -121,6 +132,9 @@ class WebServer:
         r.add_get("/remote/{t}/ws", self.h_ws)
         r.add_post("/remote/{t}/end", self.h_end)
         r.add_post("/hook/{source}", self.h_hook)
+        r.add_post("/relay", self.h_relay)
+        r.add_get("/relay/owns", self.h_relay_owns)
+        r.add_get("/relay/ping", self.h_relay_ping)
         return app
 
     async def start(self) -> None:
@@ -130,6 +144,8 @@ class WebServer:
         try:
             await site.start()
             log.info("web server listening on :%s (Tailscale peers only)", self.s.web_port)
+            with contextlib.suppress(OSError):
+                PORT_FILE.write_text(str(self.s.web_port))
         except OSError as e:
             self.error = f"port {self.s.web_port} unavailable: {e}"
             log.error("web server failed: %s", self.error)
@@ -418,12 +434,7 @@ class WebServer:
     # ---------- hooks from local Claude Code / Cursor sessions ----------
     async def h_hook(self, request: web.Request) -> web.Response:
         """Only this Mac (loopback) with the secret token; Tailscale peers can't reach it."""
-        remote = (request.remote or "").split("%")[0]
-        try:
-            loopback = ipaddress.ip_address(remote).is_loopback
-        except ValueError:
-            loopback = False
-        if not loopback or not secrets.compare_digest(request.headers.get("X-Hook-Token", ""), self.hook_token):
+        if not is_loopback(request) or not secrets.compare_digest(request.headers.get("X-Hook-Token", ""), self.hook_token):
             return web.json_response({}, status=403)
         source = request.match_info["source"]
         if source not in ("claude", "cursor") or not self.monitor:
@@ -433,6 +444,42 @@ class WebServer:
         except ValueError:
             return web.json_response({})
         return web.json_response(await self.monitor.handle(source, ev) or {})
+
+    # ---------- several Mac accounts: hub <-> node (relay.py) ----------
+    def _relay_ok(self, request: web.Request) -> bool:
+        """Loopback only (all accounts share it), and only with the shared RELAY_TOKEN."""
+        tok = self.s.relay_token
+        return bool(tok) and is_loopback(request) and secrets.compare_digest(
+            request.headers.get("X-Relay-Token", ""), tok)
+
+    async def h_relay(self, request: web.Request) -> web.Response:
+        if not self._relay_ok(request):
+            return web.json_response({"ok": False}, status=403)
+        if not self.on_relay:
+            return web.json_response({"ok": False}, status=404)
+        try:
+            data = await request.json()
+        except ValueError:
+            return web.json_response({"ok": False}, status=400)
+        await self.on_relay(data)
+        return web.json_response({"ok": True})
+
+    async def h_relay_owns(self, request: web.Request) -> web.Response:
+        if not self._relay_ok(request):
+            return web.json_response({}, status=403)
+        from .relay import OwnedBot
+
+        try:
+            mid = int(request.query.get("mid", ""))
+        except ValueError:
+            return web.json_response({"owns": False})
+        return web.json_response({"owns": mid in OwnedBot.sent})
+
+    async def h_relay_ping(self, request: web.Request) -> web.Response:
+        if not self._relay_ok(request):
+            return web.json_response({}, status=403)
+        return web.json_response(
+            {"name": self.s.name, "user": getpass.getuser(), "console": on_console(), "role": self.s.role})
 
     async def end_remote(self) -> int:
         n = self.shares.revoke_kind("remote")

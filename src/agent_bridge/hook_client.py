@@ -14,10 +14,21 @@ import sys
 import urllib.request
 from pathlib import Path
 
-PORT = os.environ.get("AGENT_BRIDGE_PORT", "8765")
 TOKEN_FILE = Path.home() / ".agent-bridge" / "hook_token"
+PORT_FILE = TOKEN_FILE.with_name("port")  # written by the bot: each Mac account's bridge has its own port
 # Events where the bot may hold the answer (phone approval / reply-back); everything else is quick.
 LONG = {"PermissionRequest", "Stop", "beforeShellExecution", "stop"}
+
+
+def port() -> str:
+    env = os.environ.get("AGENT_BRIDGE_PORT", "").strip()
+    if env.isdigit():
+        return env
+    try:
+        saved = PORT_FILE.read_text().strip()
+    except OSError:
+        saved = ""
+    return saved if saved.isdigit() else "8765"
 
 
 def main(source: str) -> str:
@@ -31,7 +42,7 @@ def main(source: str) -> str:
     except (ValueError, OSError, AttributeError):
         return ""
     req = urllib.request.Request(
-        f"http://127.0.0.1:{PORT}/hook/{source}",
+        f"http://127.0.0.1:{port()}/hook/{source}",
         data=raw.encode(),
         headers={"Content-Type": "application/json", "X-Hook-Token": token},
         method="POST",

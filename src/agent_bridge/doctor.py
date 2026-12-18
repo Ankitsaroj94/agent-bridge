@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from . import hooks_setup, service
-from .config import ENV_FILE, _tailscale_cli, tailscale_ip
+from .config import ENV_FILE, _tailscale_cli, parse_nodes, tailscale_ip
 from .screen import ffmpeg_bin
 from .setup_wizard import TelegramError, read_env, tg
 
@@ -115,6 +115,27 @@ def run() -> int:
               "" if sr else f"{where} → Screen Recording → add {service.BINARY}, then agent-bridge restart")
         _line(OK if ax else WARN, "Accessibility for AgentBridge",
               "" if ax else f"{where} → Accessibility → add {service.BINARY}")
+
+    # --- several Mac accounts ---
+    nodes = parse_nodes(vals.get("BRIDGE_NODES", ""))
+    is_node = vals.get("BRIDGE_ROLE", "").lower() == "node"
+    if nodes or is_node:
+        from .cli import _ping
+
+        relay = vals.get("RELAY_TOKEN", "")
+        ok &= _line(OK if relay else BAD, "Relay token " + ("set" if relay else "missing"),
+                    "" if relay else "Run `agent-bridge users add <name>` in the hub's account.")
+        my_port = int(vals.get("WEB_PORT", "8765") or 8765)
+        if is_node:
+            _line(OK if my_port != 8765 else WARN, f"Node {vals.get('BRIDGE_NAME', '')!r} on port {my_port}",
+                  "" if my_port != 8765 else "8765 is usually the hub's port: use the port `users add` printed.")
+        for name, port in nodes:
+            info = _ping(port, relay) if relay else None
+            _line(OK if info else WARN, f"Account {name} (port {port}) " + (
+                "on screen" if info and info.get("console") else "running" if info else "not reachable"),
+                  "" if info else f"Log in to {name} on the Mac and run `agent-bridge status` there.")
+            if port == my_port:
+                ok &= _line(BAD, f"{name} uses this account's port {port}", "Pick another: agent-bridge users")
 
     # --- hooks ---
     hk = hooks_setup.installed()

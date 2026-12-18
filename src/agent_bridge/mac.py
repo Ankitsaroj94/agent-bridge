@@ -14,7 +14,7 @@ from pathlib import Path
 import psutil
 
 from . import input_events as ie
-from .config import tailscale_ip
+from .config import console_user, on_console, tailscale_ip
 from .files import human_size
 from .screen import avf_index, display_asleep, ffmpeg_bin, wake_display
 from .telegram_ui import esc
@@ -56,8 +56,19 @@ def _result(code: int, ok: str, out: str) -> str:
     return ok if code == 0 else f"❌ {esc(out[-400:] or 'failed')}"
 
 
+def off_screen_note() -> str | None:
+    """Why the screen can't be used from this account (another Mac user is on the screen), or None."""
+    if on_console():
+        return None
+    who = console_user() or "the login window"
+    return (f"🖥 This Mac account isn't on the screen right now ({esc(who)} is). Screenshots, the live screen "
+            "and input only work for the account on the screen.")
+
+
 # ---------- screen & media ----------
 async def screenshot() -> Path | str:
+    if note := off_screen_note():
+        return note
     await wake_display()  # an asleep display would give a black image
     out = _tmp("screen")
     code, _ = await run("screencapture", "-x", "-m", "-t", "jpg", str(out))

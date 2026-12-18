@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import getpass
 import ipaddress
 import json
 import os
+import pwd
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +36,15 @@ class Settings:
     remote_fps: int = 8
     public_host: str | None = None  # override for the host in links (else Tailscale is detected)
     web_allow_lan: bool = False  # also accept private-LAN clients, not only Tailscale peers
+    # Several macOS accounts on one bot: the hub polls Telegram, nodes get updates from it over loopback.
+    role: str = "hub"  # hub | node
+    name: str = ""  # this instance's name in /user (default: the macOS user name)
+    nodes: tuple[tuple[str, int], ...] = ()  # hub only: (name, port) of each node
+    relay_token: str = ""  # shared secret between hub and nodes
+
+    @property
+    def multi_user(self) -> bool:
+        return bool(self.nodes) or self.role == "node"
 
 
 def load_settings() -> Settings:
@@ -61,7 +73,36 @@ def load_settings() -> Settings:
         remote_fps=int(os.environ.get("REMOTE_FPS", "8")),
         public_host=os.environ.get("PUBLIC_HOST") or None,
         web_allow_lan=os.environ.get("WEB_ALLOW_LAN", "0").strip().lower() in {"1", "true", "yes", "on"},
+        role="node" if os.environ.get("BRIDGE_ROLE", "").strip().lower() == "node" else "hub",
+        name=os.environ.get("BRIDGE_NAME", "").strip() or getpass.getuser(),
+        nodes=parse_nodes(os.environ.get("BRIDGE_NODES", "")),
+        relay_token=os.environ.get("RELAY_TOKEN", "").strip(),
     )
+
+
+def parse_nodes(raw: str) -> tuple[tuple[str, int], ...]:
+    """`as-personal:8766, work:8767` -> (("as-personal", 8766), ("work", 8767)); bad entries are skipped."""
+    out = []
+    for item in raw.split(","):
+        name, _, port = item.strip().rpartition(":")
+        if name.strip() and port.strip().isdigit():
+            out.append((name.strip(), int(port)))
+    return tuple(out)
+
+
+def console_user() -> str | None:
+    """The macOS user whose session is on the screen (owner of /dev/console), or None."""
+    try:
+        return pwd.getpwuid(os.stat("/dev/console").st_uid).pw_name
+    except (OSError, KeyError):
+        return None
+
+
+def on_console() -> bool:
+    """True if this process's user is the one on the screen (always True off macOS)."""
+    if sys.platform != "darwin":
+        return True
+    return console_user() in (getpass.getuser(), None)
 
 
 SKIP_DIRS = {"node_modules", "build", ".dart_tool", "Pods", ".venv", "venv", "dist", ".git"}

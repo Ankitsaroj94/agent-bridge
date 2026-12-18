@@ -27,6 +27,27 @@ Phone browser ─────►  │ webserver.py (aiohttp :8765, same asyncio 
        Claude Code / Cursor sessions you start ── hooks (settings.json / hooks.json) ──┘
 ```
 
+## Several Mac accounts
+
+Telegram allows one reader per bot, so with more than one macOS account the **hub** (one account's bridge)
+polls Telegram and the **nodes** (the other accounts' bridges, each on its own port) never do.
+
+```
+Telegram ──poll──► hub  (account A, :8765)
+                    └─ relay.Router, before every handler:
+                         /user, its buttons ............... hub
+                         button tap / reply to a message .. the instance that sent that message
+                         /screen /remote /vol /lock /mac .. the instance of the user on the screen
+                         everything else .................. the active account (/user)
+                    ── POST 127.0.0.1:8766/relay (X-Relay-Token) ──► node (account B, :8766)
+                                                                      update_queue → same handlers
+                                                                      replies with the same bot token
+```
+
+Each instance remembers the ids of the messages it sent (`relay.OwnedBot`, `~/.agent-bridge/sent_ids.json`),
+so the hub can ask the nodes (`GET /relay/owns`) who sent a message that was tapped or replied to. The relay
+endpoints accept only loopback with the shared `RELAY_TOKEN`, because all accounts share loopback.
+
 ## Modules
 
 | Module | Role |
@@ -43,6 +64,7 @@ Phone browser ─────►  │ webserver.py (aiohttp :8765, same asyncio 
 | `shares.py` | Token registry (persisted for file/dir/upload, memory-only for remote) |
 | `screen.py` | One shared ffmpeg MJPEG capture for all viewers; screencapture fallback; wake display |
 | `input_events.py` | Mouse/keyboard/media keys via Quartz; permission checks |
+| `relay.py` | Several Mac accounts: message-id ownership, hub → node routing and forwarding |
 | `local_sessions.py` | Hook events → per-session cards, phone approvals, stop, queued messages, reply-back |
 | `hook_client.py` | Tiny stdlib script run by the hooks; fails open |
 | `hooks_setup.py` | Merges/removes hook entries in `~/.claude/settings.json` and `~/.cursor/hooks.json` |

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Several macOS accounts on one bot: `/user` switches which account gets tasks, projects, shell, git and
+  files. One account's bridge (the hub) reads Telegram and forwards updates over loopback to the others
+  (nodes). Button taps and replies go back to the account that sent the message; screen commands go to the
+  account on the screen. Set up with `agent-bridge users add <name>`; checked by `agent-bridge doctor`.
+- Hooks find their account's bridge through `~/.agent-bridge/port`, so each account can use its own port.
+
 ## 1.0.0 (2026-12-15)
 
 First public release.

@@ -39,6 +39,10 @@ KEYS: list[tuple[str, str, str]] = [
     ("WEB_ALLOW_LAN", "0", "1 = also accept devices on your private LAN, not only Tailscale."),
     ("SERVICE_LABEL", "", "Optional: launchd label (default io.github.agent-bridge)."),
     ("SIGN_ID", "", "Optional: code-signing identifier of the AgentBridge binary (default = label)."),
+    ("BRIDGE_ROLE", "", "Several Mac accounts on one bot: hub (default, reads Telegram) or node (`agent-bridge users`)."),
+    ("BRIDGE_NAME", "", "Optional: this account's name in /user (default: the macOS user name)."),
+    ("BRIDGE_NODES", "", "Hub only: the other accounts' bridges as name:port, comma-separated."),
+    ("RELAY_TOKEN", "", "Shared secret between the hub and its nodes (the same in every account)."),
 ]
 
 
@@ -120,7 +124,8 @@ def _ask(prompt: str, default: str = "", secret: bool = False) -> str:
 
 
 def run(token: str | None = None, user_id: str | None = None, projects_root: str | None = None,
-        interactive: bool = True) -> int:
+        interactive: bool = True, node: dict[str, str] | None = None) -> int:
+    """node: {name, port, relay_token} to set this account up as a node of a hub in another account."""
     vals = read_env()
     print(f"Agent Bridge setup → {ENV_FILE}\n")
 
@@ -177,6 +182,12 @@ def run(token: str | None = None, user_id: str | None = None, projects_root: str
     if not Path(root).expanduser().is_dir():
         print(f"   ⚠️ {root} doesn't exist yet; you can change PROJECTS_ROOT in {ENV_FILE} later.")
     vals["PROJECTS_ROOT"] = root
+
+    if node:
+        vals.update({"BRIDGE_ROLE": "node", "BRIDGE_NAME": node["name"], "WEB_PORT": node["port"],
+                     "RELAY_TOKEN": node["relay_token"]})
+        vals.pop("BRIDGE_NODES", None)
+        print(f"\n👤 This account is the node {node['name']!r} (port {node['port']}): the hub's /user reaches it.")
 
     write_env(vals)
     print(f"\n✅ Saved {ENV_FILE} (chmod 600).")

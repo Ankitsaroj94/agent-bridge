@@ -70,3 +70,25 @@ def test_hooks_install_keeps_other_hooks_and_removes_cleanly(tmp_path, monkeypat
     assert json.loads(claude.read_text()) == {"model": "opus", "hooks": {"Stop": [{"hooks": [other]}]}}
     assert json.loads(cursor.read_text()) == {"version": 1, "hooks": {"stop": [{"command": "my-cursor-hook"}]}}
     assert list(tmp_path.glob("*.bak-agent-bridge-*"))  # backups written
+
+
+def _cli(argv):
+    args = cli.build_parser().parse_args(argv)
+    return args.fn(args)
+
+
+def test_users_add_writes_nodes_and_prints_node_command(tmp_path, monkeypatch, capsys):
+    env = tmp_path / ".agent-bridge" / ".env"
+    monkeypatch.setattr(setup_wizard, "ENV_FILE", env)
+    monkeypatch.setattr(setup_wizard, "CONFIG_DIR", env.parent)
+    monkeypatch.setattr(service, "plist_path", lambda: tmp_path / "missing.plist")
+    setup_wizard.write_env({"TELEGRAM_BOT_TOKEN": "1:abc", "ALLOWED_USER_ID": "42", "BRIDGE_NAME": "me"})
+    assert _cli(["users", "add", "as-personal"]) == 0
+    vals = setup_wizard.read_env()
+    assert vals["BRIDGE_NODES"] == "as-personal:8766" and len(vals["RELAY_TOKEN"]) >= 32
+    out = capsys.readouterr().out
+    assert "--node --name as-personal --port 8766" in out and vals["RELAY_TOKEN"] in out
+    assert _cli(["users", "add", "as-personal"]) == 1  # already there
+    assert _cli(["users", "add", "work", "--port", "8765"]) == 1  # the hub's port
+    assert _cli(["users", "remove", "as-personal"]) == 0
+    assert setup_wizard.read_env().get("BRIDGE_NODES", "") == ""
