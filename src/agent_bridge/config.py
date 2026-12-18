@@ -41,6 +41,8 @@ class Settings:
     name: str = ""  # this instance's name in /user (default: the macOS user name)
     nodes: tuple[tuple[str, int], ...] = ()  # hub only: (name, port) of each node
     relay_token: str = ""  # shared secret between hub and nodes
+    passkey_hash: str = ""  # scrypt hash of the passkey (lock.py); empty = no passkey lock
+    lock_hour: int = 5  # local hour of the daily reset: lock + fresh sessions
 
     @property
     def multi_user(self) -> bool:
@@ -77,7 +79,17 @@ def load_settings() -> Settings:
         name=os.environ.get("BRIDGE_NAME", "").strip() or getpass.getuser(),
         nodes=parse_nodes(os.environ.get("BRIDGE_NODES", "")),
         relay_token=os.environ.get("RELAY_TOKEN", "").strip(),
+        passkey_hash=os.environ.get("PASSKEY_HASH", "").strip(),
+        lock_hour=_hour(os.environ.get("LOCK_HOUR", "5")),
     )
+
+
+def _hour(raw: str) -> int:
+    try:
+        h = int(raw.strip())
+    except ValueError:
+        return 5
+    return h if 0 <= h <= 23 else 5
 
 
 def parse_nodes(raw: str) -> tuple[tuple[str, int], ...]:

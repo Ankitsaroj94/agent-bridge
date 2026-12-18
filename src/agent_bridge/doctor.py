@@ -116,6 +116,13 @@ def run() -> int:
         _line(OK if ax else WARN, "Accessibility for AgentBridge",
               "" if ax else f"{where} → Accessibility → add {service.BINARY}")
 
+    # --- passkey lock ---
+    if vals.get("BRIDGE_ROLE", "").lower() != "node":
+        hour = int(vals.get("LOCK_HOUR") or 5)
+        on = bool(vals.get("PASSKEY_HASH"))
+        _line(OK if on else WARN, f"Passkey lock {'on' if on else 'off'} (daily reset at {hour:02d}:00)",
+              "" if on else "Recommended: agent-bridge passkey set")
+
     # --- several Mac accounts ---
     nodes = parse_nodes(vals.get("BRIDGE_NODES", ""))
     is_node = vals.get("BRIDGE_ROLE", "").lower() == "node"

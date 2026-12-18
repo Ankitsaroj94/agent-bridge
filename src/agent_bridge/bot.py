@@ -34,6 +34,7 @@ from . import input_events as ie
 from . import mac, menus, telegram_ui
 from .config import CONFIG_DIR, console_user, load_settings, on_console
 from .files import INBOX, TG_DOWNLOAD_LIMIT, human_size, resolve_path, unique_path
+from .lock import BotLock, next_reset
 from .relay import OwnedBot, Router, make_bot
 from .state import CLAUDE_MODELS, BridgeState
 from .telegram_ui import Messenger, clip, esc
@@ -77,6 +78,9 @@ HELP = """<b>Agent Bridge</b>: send a task as a normal message and Claude runs i
 <b>Mac accounts</b>
 • /user: switch which macOS account gets your tasks (when the bridge runs in more than one)
 
+<b>Passkey</b>
+• /logout: lock the bot now (it also locks every day at the reset hour, 5 am by default)
+
 <b>Control</b>
 • /menu: tap-buttons for everything · /model [claude|cursor &lt;model id&gt;] · /mode · /status · /stop · /yolo on|off
 """
@@ -99,6 +103,7 @@ TEST_PROMPT = (
 
 # Persistent buttons that replace the phone keyboard's top row.
 KB_MENU, KB_SHOT, KB_REMOTE, KB_STATUS, KB_LOCAL = "🎛 Menu", "📸 Screen", "📺 Remote", "📊 Status", "🖥 Local"
+KB_TEXTS = {KB_MENU, KB_SHOT, KB_REMOTE, KB_STATUS, KB_LOCAL}
 REPLY_KB = ReplyKeyboardMarkup(
     [[KB_MENU, KB_LOCAL, KB_SHOT], [KB_REMOTE, KB_STATUS]], resize_keyboard=True, is_persistent=True,
     input_field_placeholder="Task for Claude, or tap a button",
@@ -318,6 +323,98 @@ async def local_action(state: BridgeState, q, data: str) -> None:
             await m.send(mon.queue(s.n, text.strip()), silent=True)
         else:
             await m.send("Cancelled.", silent=True)
+
+
+# ---------- passkey lock and the daily reset (lock.py) ----------
+LOCKED_NOTE = "🔒 Locked: send your passkey to start."
+
+
+async def gate(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Hub only, runs before everything else: while locked, the only thing it accepts is the passkey."""
+    lock: BotLock | None = ctx.bot_data.get("lock")
+    if not lock or not lock.locked or not authorized(update, ctx.bot_data["state"]):
+        return
+    q = update.callback_query
+    if q:
+        with contextlib.suppress(Exception):
+            await ctx.bot.answer_callback_query(q.id, "🔒 Locked: send your passkey in the chat first.", show_alert=True)
+        raise ApplicationHandlerStop
+    msg = update.message
+    chat = update.effective_chat
+    if not msg or not chat:
+        raise ApplicationHandlerStop
+    text = (msg.text or "").strip()
+    if text and not text.startswith("/") and text not in KB_TEXTS:
+        result = lock.try_unlock(text)
+        with contextlib.suppress(Exception):  # keep the passkey out of the chat history
+            await ctx.bot.delete_message(chat.id, msg.message_id)
+        if result == "ok":
+            reply = f"🔓 Unlocked until {lock.until_text()}. Send /help to see what I can do."
+        elif result == "cooldown" or lock.cooldown_until > time.time():
+            reply = f"⏳ Too many wrong tries. Wait {lock.cooldown_left_min()} min, then send your passkey."
+        else:
+            reply = f"🔒 Wrong passkey. {lock.tries_left()} tries left."
+    else:
+        reply = LOCKED_NOTE
+    await ctx.bot.send_message(chat.id, reply)
+    raise ApplicationHandlerStop
+
+
+async def cmd_logout(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    state = await guard(update, ctx)
+    if not state:
+        return
+    lock: BotLock | None = ctx.bot_data.get("lock")
+    if not lock or not lock.enabled:
+        await state.messenger.send("No passkey is set. Set one on the Mac: <code>agent-bridge passkey set</code>")
+        return
+    lock.lock_now()
+    await state.messenger.send("🔒 Locked. Send your passkey to start again.")
+
+
+async def reset_when_idle(sess) -> None:
+    while sess.busy or not sess.queue.empty():
+        await asyncio.sleep(60)
+    await sess.reset(cancel_prompts=False)
+
+
+async def new_day(app: Application) -> None:
+    """The daily reset: lock (hub, with a passkey), fresh sessions everywhere, remote screen closed."""
+    state: BridgeState = app.bot_data["state"]
+    lock: BotLock | None = app.bot_data.get("lock")
+    if lock and lock.enabled:
+        lock.lock_now()
+    closed = await state.web.end_remote() if state.web else 0
+    state.attachments.clear()
+    waiting = []
+    for name, sess in list(state.sessions.items()):
+        if sess.busy or not sess.queue.empty():
+            waiting.append(name)
+            app.bot_data.setdefault("pending_resets", set()).add(asyncio.create_task(reset_when_idle(sess)))
+        else:
+            await sess.reset(cancel_prompts=False)
+    log.info("daily reset: %d sessions (%d after their task), %d remote links", len(state.sessions), len(waiting), closed)
+    if not state.messenger:
+        return
+    text = "🌅 New day: fresh sessions in every project" + (", remote screen closed" if closed else "") + "."
+    if waiting:
+        text += "\n⏳ Still running, made fresh when done: " + ", ".join(f"<b>{esc(n)}</b>" for n in waiting)
+    if lock and lock.enabled:
+        text += "\n🔒 Send your passkey to start."
+    await state.messenger.send(text, silent=True)
+
+
+async def daily_reset(app: Application) -> None:
+    """Runs new_day at LOCK_HOUR every day. Short sleeps, so a Mac that slept through it resets on waking."""
+    state: BridgeState = app.bot_data["state"]
+    while True:
+        due = next_reset(hour=state.s.lock_hour)
+        while time.time() < due:
+            await asyncio.sleep(min(60.0, max(1.0, due - time.time())))
+        try:
+            await new_day(app)
+        except Exception:  # never let the loop die
+            log.exception("daily reset failed")
 
 
 # ---------- several Mac accounts (relay.py) ----------
@@ -807,6 +904,7 @@ async def on_startup(app: Application) -> None:
             state.project = hits[0]
     state.web = WebServer(state.s, state.shares, state.streamer, make_web_event_handler(state))
     state.web.monitor = state.monitor
+    app.bot_data["daily"] = asyncio.create_task(daily_reset(app))
     if state.s.role == "node":
         async def relay_sink(data: dict) -> None:
             await app.update_queue.put(Update.de_json(data, app.bot))
@@ -839,6 +937,7 @@ async def on_startup(app: Application) -> None:
             + (f" Current: <b>{esc(state.project)}</b>" if state.project else " Pick one: /projects")
             + ("\n🛡 Tailscale ✅ links work" if host else "\n🛡 Tailscale is off: file links and the remote screen need it")
             + (f"\n⚠️ Web server: {esc(state.web.error)}" if state.web.error else "")
+            + ("\n🔒 Locked: send your passkey to start." if (lk := app.bot_data.get("lock")) and lk.locked else "")
             + (
                 f"\n⛔ Missing macOS permissions: {', '.join(missing)}. macOS has shown its prompts on the Mac; "
                 f"switch on <code>{esc(Path(sys.executable).resolve().name)}</code> there. Details: /perm"
@@ -875,6 +974,7 @@ async def on_startup(app: Application) -> None:
             ("lock", "Lock the Mac"),
             ("local", "Claude/Cursor sessions on the Mac"),
             ("user", "Switch Mac account"),
+            ("logout", "Lock the bot (passkey to unlock)"),
             ("perm", "Check permissions + Tailscale"),
             ("model", "Claude or Cursor, and the model"),
             ("mode", "Approval mode"),
@@ -890,6 +990,8 @@ async def on_startup(app: Application) -> None:
 
 async def on_shutdown(app: Application) -> None:
     state: BridgeState = app.bot_data["state"]
+    if task := app.bot_data.get("daily"):
+        task.cancel()
     if state.web:
         await state.web.stop()
     router: Router | None = app.bot_data.get("router")
@@ -939,6 +1041,9 @@ def main() -> None:
     app.bot_data["router"] = Router(settings, (KB_SHOT, KB_REMOTE)) if settings.nodes and not node else None
     if app.bot_data["router"]:
         app.add_handler(TypeHandler(Update, route), group=-1)
+    app.bot_data["lock"] = BotLock(settings.passkey_hash, settings.lock_hour) if settings.passkey_hash and not node else None
+    if app.bot_data["lock"]:
+        app.add_handler(TypeHandler(Update, gate), group=-2)
     commands = {
         ("start", "help"): cmd_start, "projects": cmd_projects, "use": cmd_use, "cursor": cmd_cursor,
         "claude": cmd_claude, "new": cmd_new, "stop": cmd_stop, "status": cmd_status, "yolo": cmd_yolo,
@@ -946,7 +1051,7 @@ def main() -> None:
         "plan": cmd_plan, "review": cmd_review, "test": cmd_test, "git": cmd_git, "sh": cmd_sh,
         "share": cmd_share, "upload": cmd_upload, "links": cmd_links, "mac": cmd_mac, "screen": cmd_screen,
         "remote": cmd_remote, "sys": cmd_sys, "vol": cmd_vol, "clip": cmd_clip, "lock": cmd_lock,
-        "perm": cmd_perm, "cancel": cmd_cancel, "local": cmd_local, "user": cmd_user,
+        "perm": cmd_perm, "cancel": cmd_cancel, "local": cmd_local, "user": cmd_user, "logout": cmd_logout,
     }
     for names, fn in commands.items():
         app.add_handler(CommandHandler(list(names) if isinstance(names, tuple) else names, fn))

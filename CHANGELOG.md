@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Passkey lock: after `agent-bridge passkey set`, the bot asks for the passkey every day before it does
+  anything. Only a salted scrypt hash is stored, the passkey message is deleted from the chat, and 5 wrong tries
+  start a 15-minute cooldown. `/logout` locks it earlier.
+- Daily reset at `LOCK_HOUR` (5 am): lock, fresh sessions in every project (running tasks finish first), live
+  screen closed.
+
 - Several macOS accounts on one bot: `/user` switches which account gets tasks, projects, shell, git and
   files. One account's bridge (the hub) reads Telegram and forwards updates over loopback to the others
   (nodes). Button taps and replies go back to the account that sent the message; screen commands go to the

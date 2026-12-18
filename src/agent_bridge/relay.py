@@ -235,7 +235,7 @@ class Router:
             return self.active
         text = (msg.text or "").strip()
         cmd = command_name(text)
-        if cmd == "user":
+        if cmd in ("user", "logout"):
             return self.me
         if msg.reply_to_message:
             owner = await self.owner_of(msg.reply_to_message.message_id)

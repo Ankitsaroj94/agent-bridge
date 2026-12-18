@@ -92,3 +92,23 @@ def test_users_add_writes_nodes_and_prints_node_command(tmp_path, monkeypatch, c
     assert _cli(["users", "add", "work", "--port", "8765"]) == 1  # the hub's port
     assert _cli(["users", "remove", "as-personal"]) == 0
     assert setup_wizard.read_env().get("BRIDGE_NODES", "") == ""
+
+
+def test_passkey_set_stores_only_a_hash(tmp_path, monkeypatch, capsys):
+    import io
+
+    from agent_bridge.lock import check_passkey
+
+    env = tmp_path / ".agent-bridge" / ".env"
+    monkeypatch.setattr(setup_wizard, "ENV_FILE", env)
+    monkeypatch.setattr(setup_wizard, "CONFIG_DIR", env.parent)
+    monkeypatch.setattr(service, "plist_path", lambda: tmp_path / "missing.plist")
+    setup_wizard.write_env({"TELEGRAM_BOT_TOKEN": "1:abc", "ALLOWED_USER_ID": "42"})
+    monkeypatch.setattr("sys.stdin", io.StringIO("Secret1\n"))
+    assert _cli(["passkey", "set", "--passkey-stdin", "--hour", "6"]) == 0
+    raw = env.read_text()
+    vals = setup_wizard.read_env()
+    assert "Secret1" not in raw and check_passkey("Secret1", vals["PASSKEY_HASH"])
+    assert vals["LOCK_HOUR"] == "6"
+    assert _cli(["passkey", "off"]) == 0
+    assert "PASSKEY_HASH=" not in env.read_text().replace("# PASSKEY_HASH=", "")

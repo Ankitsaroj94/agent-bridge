@@ -16,6 +16,7 @@ EPILOG = """examples:
   agent-bridge doctor                check everything and show how to fix problems
   agent-bridge logs -f               follow the log
   agent-bridge users add as-personal let /user switch to another macOS account on this Mac
+  agent-bridge passkey set           the bot asks for this passkey every day before it works
 """
 
 
@@ -134,6 +135,48 @@ def _ping(port: int, token: str) -> dict | None:
             return json.loads(r.read())
     except Exception:  # noqa: BLE001
         return None
+
+
+def cmd_passkey(args: argparse.Namespace) -> int:
+    from . import service
+    from .lock import hash_passkey
+    from .setup_wizard import ask_passkey, read_env, write_env
+
+    vals = read_env()
+    if not vals.get("TELEGRAM_BOT_TOKEN"):
+        print("No config yet: run `agent-bridge setup` first.")
+        return 1
+    hour = int(vals.get("LOCK_HOUR") or 5)
+    if args.action == "status":
+        on = bool(vals.get("PASSKEY_HASH"))
+        print(f"Passkey lock: {'on' if on else 'off'} · daily reset at {hour:02d}:00"
+              + ("" if on else " (fresh sessions only; `agent-bridge passkey set` adds the lock)"))
+        return 0
+    if args.action == "off":
+        vals.pop("PASSKEY_HASH", None)
+        msg = "✅ Passkey lock removed."
+    else:
+        if args.passkey_stdin:
+            pk = sys.stdin.readline().strip()
+        else:
+            print("The bot will ask for this passkey each day (and after /logout). It is case-sensitive.")
+            pk = ask_passkey()
+        if not pk:
+            print("❌ No passkey set.")
+            return 1
+        vals["PASSKEY_HASH"] = hash_passkey(pk)
+        msg = f"✅ Passkey set (only its hash is saved). The bot locks every day at {hour:02d}:00."
+    if args.hour is not None:
+        if not 0 <= args.hour <= 23:
+            print("❌ --hour must be 0-23.")
+            return 1
+        vals["LOCK_HOUR"] = str(args.hour)
+    write_env(vals)
+    print(msg)
+    if service.plist_path().exists():
+        service.restart()
+        print("🔄 Restarted the bridge." + (" Send your passkey to the bot to unlock it." if args.action == "set" else ""))
+    return 0
 
 
 def cmd_users(args: argparse.Namespace) -> int:
@@ -260,6 +303,11 @@ def build_parser() -> argparse.ArgumentParser:
     h.add_argument("action", choices=["install", "remove", "status"])
     h.set_defaults(fn=cmd_hooks)
     sub.add_parser("doctor", help="check the setup and show fixes").set_defaults(fn=cmd_doctor)
+    pk = sub.add_parser("passkey", help="passkey the bot asks for each day (daily lock + fresh sessions)")
+    pk.add_argument("action", nargs="?", choices=["set", "off", "status"], default="status")
+    pk.add_argument("--hour", type=int, help="hour (0-23) of the daily reset, default 5")
+    pk.add_argument("--passkey-stdin", action="store_true", help="read the passkey from stdin (scripts)")
+    pk.set_defaults(fn=cmd_passkey)
     us = sub.add_parser("users", help="other macOS accounts on this Mac that /user can switch to")
     us.add_argument("action", nargs="?", choices=["list", "add", "remove"], default="list")
     us.add_argument("name", nargs="?", help="the account's name in /user (e.g. its macOS user name)")

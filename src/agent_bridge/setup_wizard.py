@@ -43,6 +43,8 @@ KEYS: list[tuple[str, str, str]] = [
     ("BRIDGE_NAME", "", "Optional: this account's name in /user (default: the macOS user name)."),
     ("BRIDGE_NODES", "", "Hub only: the other accounts' bridges as name:port, comma-separated."),
     ("RELAY_TOKEN", "", "Shared secret between the hub and its nodes (the same in every account)."),
+    ("PASSKEY_HASH", "", "Passkey lock: hash written by `agent-bridge passkey set` (never the passkey itself)."),
+    ("LOCK_HOUR", "5", "Hour (0-23) of the daily reset: the bot locks and every project gets a fresh session."),
 ]
 
 
@@ -123,6 +125,18 @@ def _ask(prompt: str, default: str = "", secret: bool = False) -> str:
     return ans or default
 
 
+def ask_passkey() -> str | None:
+    """Asks twice without echo; None if empty or the two don't match."""
+    first = getpass.getpass("   New passkey: ").strip()
+    if not first:
+        print("   ⚠️ Empty passkey, skipped.")
+        return None
+    if getpass.getpass("   Again: ").strip() != first:
+        print("   ❌ The two entries don't match.")
+        return None
+    return first
+
+
 def run(token: str | None = None, user_id: str | None = None, projects_root: str | None = None,
         interactive: bool = True, node: dict[str, str] | None = None) -> int:
     """node: {name, port, relay_token} to set this account up as a node of a hub in another account."""
@@ -188,6 +202,16 @@ def run(token: str | None = None, user_id: str | None = None, projects_root: str
                      "RELAY_TOKEN": node["relay_token"]})
         vals.pop("BRIDGE_NODES", None)
         print(f"\n👤 This account is the node {node['name']!r} (port {node['port']}): the hub's /user reaches it.")
+
+    if interactive and not node and not vals.get("PASSKEY_HASH"):
+        print("\n4) Passkey: the bot asks for it each day (after the 5 am reset) before it does anything.")
+        if _ask("   Set a passkey now? [Y/n]", "y").lower().startswith("y"):
+            pk = ask_passkey()
+            if pk:
+                from .lock import hash_passkey
+
+                vals["PASSKEY_HASH"] = hash_passkey(pk)
+                print("   ✅ Passkey set (only its hash is saved).")
 
     write_env(vals)
     print(f"\n✅ Saved {ENV_FILE} (chmod 600).")

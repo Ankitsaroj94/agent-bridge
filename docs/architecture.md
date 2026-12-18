@@ -64,6 +64,7 @@ endpoints accept only loopback with the shared `RELAY_TOKEN`, because all accoun
 | `shares.py` | Token registry (persisted for file/dir/upload, memory-only for remote) |
 | `screen.py` | One shared ffmpeg MJPEG capture for all viewers; screencapture fallback; wake display |
 | `input_events.py` | Mouse/keyboard/media keys via Quartz; permission checks |
+| `lock.py` | Passkey hash/check, lock state (`lock.json`) and the daily reset time; the gate runs before every handler |
 | `relay.py` | Several Mac accounts: message-id ownership, hub → node routing and forwarding |
 | `local_sessions.py` | Hook events → per-session cards, phone approvals, stop, queued messages, reply-back |
 | `hook_client.py` | Tiny stdlib script run by the hooks; fails open |

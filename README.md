@@ -134,6 +134,7 @@ The buttons at the bottom of the chat (🎛 Menu · 🖥 Local · 📸 Screen ·
 | **Sessions you start on the Mac** | |
 | `/local` | All Claude Code / Cursor sessions on the Mac, by project, with 🛑 Stop and 💬 Message |
 | **Mac accounts** | |
+| `/logout` | Lock the bot now; it asks for your passkey again ([passkey](docs/usage.md#passkey-and-the-daily-reset)) |
 | `/user [name]` | Switch which macOS account gets your tasks (see [two Mac accounts](docs/usage.md#two-or-more-mac-accounts-user)) |
 | **Files** | |
 | `/share <path>` | Download link for a file or folder (any size, resumable, folders as .zip) |
@@ -158,6 +159,7 @@ agent-bridge logs [-f] [-n 100]
 agent-bridge hooks install | remove | status
 agent-bridge doctor
 agent-bridge users [add <name> [--port P] | remove <name>]   # other macOS accounts for /user
+agent-bridge passkey [set [--hour H] | off | status]          # daily passkey lock
 agent-bridge run            # foreground, for development
 ```
 
@@ -198,6 +200,7 @@ Details: [docs/architecture.md](docs/architecture.md).
 | `CLAUDE_MODEL` / `CURSOR_MODEL` | auto | Defaults; `/model` changes them at runtime |
 | `WEB_PORT` | `8765` | File links and the live screen |
 | `SHARE_TTL_H` / `REMOTE_TTL_MIN` | `24` / `60` | How long links stay valid |
+| `PASSKEY_HASH` / `LOCK_HOUR` | (none) / `5` | Daily passkey lock and reset hour; `agent-bridge passkey set` sets them |
 | `BRIDGE_NODES` / `BRIDGE_ROLE` / `RELAY_TOKEN` | (none) | Several Mac accounts on one bot; `agent-bridge users add` sets them |
 
 ## Security
@@ -205,6 +208,9 @@ Details: [docs/architecture.md](docs/architecture.md).
 Agent Bridge gives a phone a lot of power over a computer, so it's locked down by default:
 
 - **One user.** The bot ignores every Telegram account except `ALLOWED_USER_ID`.
+- **Daily passkey (optional, recommended).** With `agent-bridge passkey set`, the bot is locked every day at
+  5 am and after `/logout`. Until you send the passkey it does nothing; your passkey message is deleted from the
+  chat, only a salted scrypt hash is stored, and 5 wrong tries pause unlocking for 15 minutes.
 - **No public ports.** Telegram is reached by outgoing long polling. The web server answers only
   Tailscale peers (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and this Mac. Your LAN and the internet get `403`.
 - **Every link is a secret** (a random 32-character token) and expires: 24 h for files, 60 min for the live screen.

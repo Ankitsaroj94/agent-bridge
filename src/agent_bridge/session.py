@@ -346,8 +346,8 @@ class ProjectSession:
         self.model_in_use = model
         return self.client
 
-    async def reset(self) -> None:
-        await self.stop()
+    async def reset(self, cancel_prompts: bool = True) -> None:
+        await self.stop(cancel_prompts)
         if self.client:
             try:
                 await self.client.disconnect()
@@ -357,7 +357,8 @@ class ProjectSession:
         self.allow_all = False
         self.cursor_chat = None
 
-    async def stop(self) -> None:
+    async def stop(self, cancel_prompts: bool = True) -> None:
+        """cancel_prompts=False keeps other sessions' pending questions (the prompter is shared)."""
         while not self.queue.empty():
             self.queue.get_nowait()
         if self._cursor_task and not self._cursor_task.done():
@@ -367,7 +368,8 @@ class ProjectSession:
                 await self.client.interrupt()
             except Exception as e:  # noqa: BLE001
                 log.warning("interrupt failed: %s", e)
-        self.prompter.cancel_all()
+        if cancel_prompts:
+            self.prompter.cancel_all()
 
     def submit(self, prompt: str, *, plan_only: bool = False, route: str = "auto") -> int:
         """route: 'auto' (cheap model for chat, Opus for work), 'work' (always the work model), or

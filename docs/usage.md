@@ -122,3 +122,22 @@ One account is the **hub** (it reads Telegram); each other account runs a **node
 
 `agent-bridge users` lists the accounts and whether each one is running; `agent-bridge users remove <name>`
 removes one; `agent-bridge doctor` checks the ports and the shared token.
+
+## Passkey and the daily reset
+Set a passkey on the Mac (it's never sent anywhere and only its hash is saved):
+```bash
+uv run agent-bridge passkey set            # asks twice, case-sensitive; restarts the bridge
+uv run agent-bridge passkey set --hour 6   # also move the daily reset to 6 am
+uv run agent-bridge passkey off            # remove the lock
+```
+
+- **Every day at 5 am** (`LOCK_HOUR`) the bot locks, every project gets a fresh Claude/Cursor session (like
+  `/new` everywhere), the live screen closes and waiting attachments are dropped. A task still running then
+  finishes first and gets its fresh session when it's done. If the Mac was asleep at 5 am, this happens when it wakes.
+- **Locked**, the bot answers everything with "🔒 Locked: send your passkey to start." Send the passkey as a
+  plain message: the bot deletes it from the chat and unlocks until the next reset. `/logout` locks it earlier.
+- Notifications still arrive while locked (a task finished, a session on the Mac needs approval), but tapping
+  a button or replying asks for the passkey first.
+- After 5 wrong tries, unlocking pauses for 15 minutes. Restarting the bridge doesn't lock or unlock it.
+- With several Mac accounts, set the passkey in the hub's account: it checks every message before passing it on.
+  Each account still makes its sessions fresh at the reset hour.
