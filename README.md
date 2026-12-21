@@ -22,7 +22,8 @@ Agent Bridge is a small Python service that runs on your Mac and connects it to 
 Send a task from your phone and Claude Code does it in the right project. It plans, keeps a checklist,
 hands small edits to Cursor, reviews them, runs the tests, and asks you before anything risky.
 It also reports the Claude Code and Cursor sessions you start yourself, so you can watch, approve and
-continue them when you walk away from your desk.
+continue them when you walk away from your desk. A daily passkey keeps the bot locked until you unlock it,
+and one bot can work in every macOS account on the Mac.
 
 Nothing runs in the cloud: the bot talks to Telegram with long polling, and files and the live screen
 go straight from your Mac to your phone over [Tailscale](https://tailscale.com).
@@ -37,6 +38,8 @@ go straight from your Mac to your phone over [Tailscale](https://tailscale.com).
 | 🖥 **Sessions you start on the Mac** | Claude Code and Cursor sessions you run yourself report to Telegram per project, with a live card per task, 🛑 Stop and 💬 Message. When you're away, approve their permission requests and reply to give them the next instruction. |
 | 📂 **Files, any size, no cloud** | `/share` a file or folder and get a resumable download link. `/upload` gives you a page to send files of any size from the phone to the Mac. Files over 50 MB automatically become links. |
 | 📺 **Live remote screen** | See the Mac's screen in your phone's browser, and tap, type, scroll and drag. Shortcuts, media keys and a quality switch are built in. |
+| 🔑 **Daily passkey** | The bot locks every day at 5 am (and on `/logout`) and does nothing until you send your passkey. The message is deleted from the chat, and only a hash is stored. At the same time every project gets a fresh session. |
+| 👥 **Several Mac accounts** | Two people or two accounts on one Mac? `/user` switches which account gets your tasks, projects, shell and files, all from the same chat. Buttons always reach the account that sent them. |
 | 💻 **Mac control** | Screenshot, volume, brightness, media keys, open URL or app, quit apps, battery/CPU/RAM/disk, top processes, lock, sleep, restart, clipboard, webcam photo, notifications. |
 | 🧰 **Easy setup** | `./install.sh` or `agent-bridge setup` → `install` → `doctor`. It runs at login, restarts on crash and keeps the Mac awake on power. |
 
@@ -81,8 +84,8 @@ Or as one line: `curl -fsSL https://raw.githubusercontent.com/Ankitsaroj94/agent
 
 The installer installs [uv](https://docs.astral.sh/uv/) if needed, then runs the setup wizard. The wizard
 checks your token, asks you to send `/start` to your bot (that's how it learns your Telegram user id), and
-asks for your projects folder. It then installs the background service and, if you agree, the hooks for
-sessions you start yourself.
+asks for your projects folder and offers to set a passkey. It then installs the background service and,
+if you agree, the hooks for sessions you start yourself.
 
 <details>
 <summary>Prefer to run each step yourself?</summary>
@@ -92,12 +95,14 @@ uv sync                              # dependencies (uv installs Python 3.13 if 
 uv run agent-bridge setup            # token, your user id, projects folder → ~/.agent-bridge/.env
 uv run agent-bridge install          # background service: starts at login, restarts on crash
 uv run agent-bridge hooks install    # optional: report Claude Code / Cursor sessions you start yourself
+uv run agent-bridge passkey set      # recommended: the bot asks for this passkey every day
 uv run agent-bridge doctor           # check everything
 ```
 
 Scripted, without prompts:
 ```bash
 uv run agent-bridge setup --non-interactive --token 123456:ABC... --user-id 123456789 --projects-root ~/code
+read -rs PK && echo "$PK" | uv run agent-bridge passkey set --passkey-stdin
 ```
 </details>
 
@@ -113,7 +118,23 @@ Send **`/perm`** to the bot, or run `agent-bridge doctor`, to see what's still m
 Install Tailscale on the Mac **and** the phone, and sign in to the same account on both. That's it: links
 use your Mac's private Tailscale name, and nothing is exposed to the internet.
 
+### 5. Set a passkey (recommended)
+If you skipped it in the wizard:
+```bash
+uv run agent-bridge passkey set      # type it twice; it's case-sensitive and never shown
+```
+From then on the bot is locked each morning (5 am, `--hour` changes it): send the passkey as a message to
+unlock it until the next morning. Details: [passkey and the daily reset](docs/usage.md#passkey-and-the-daily-reset).
+
 Now send **`/start`** to your bot. 🎉
+
+<details>
+<summary>More than one macOS account on this Mac?</summary>
+
+Run `uv run agent-bridge users add <account>` here and follow what it prints in the other account. Then
+`/user` in Telegram switches between them. Both accounts must be logged in (fast user switching); the screen
+commands always use the account on the screen. Details: [two Mac accounts](docs/usage.md#two-or-more-mac-accounts-user).
+</details>
 
 ## Bot commands
 
@@ -126,15 +147,17 @@ The buttons at the bottom of the chat (🎛 Menu · 🖥 Local · 📸 Screen ·
 | `/model [claude \| cursor <id>]` | Pick 🟠 Claude or 🟣 Cursor, then the model |
 | `/claude <task>` · `/cursor <task>` | Claude alone · Claude plans and Cursor implements |
 | `/plan <task>` · `/review` · `/test` | Plan only · review uncommitted changes · run analyzer + tests |
-| `/stop` · `/new` · `/status` | Stop the task · fresh session · what's running |
+| `/stop` · `/new` · `/status` | Stop the task · fresh session · what's running (every project gets a fresh session daily at 5 am) |
 | `/mode ask\|edits\|yolo` · `/yolo on\|off` | How approvals work |
 | **Projects** | |
 | `/projects` · `/use <name or ~/folder>` · `/browse` | Pick a project, any folder, or browse the Mac |
 | `/git [args]` · `/sh <cmd>` | Git and shell in the project, no AI |
 | **Sessions you start on the Mac** | |
 | `/local` | All Claude Code / Cursor sessions on the Mac, by project, with 🛑 Stop and 💬 Message |
-| **Mac accounts** | |
+| **Passkey** | |
+| *send your passkey* | Unlocks the bot until the next daily reset; the message is deleted |
 | `/logout` | Lock the bot now; it asks for your passkey again ([passkey](docs/usage.md#passkey-and-the-daily-reset)) |
+| **Mac accounts** | |
 | `/user [name]` | Switch which macOS account gets your tasks (see [two Mac accounts](docs/usage.md#two-or-more-mac-accounts-user)) |
 | **Files** | |
 | `/share <path>` | Download link for a file or folder (any size, resumable, folders as .zip) |
@@ -153,13 +176,14 @@ More detail: [docs/usage.md](docs/usage.md). Real-life walk-throughs: [examples/
 
 ```text
 agent-bridge setup [--token T --user-id ID --projects-root DIR --non-interactive]
+                   [--node --name N --port P --relay-token R]   # another macOS account (users add prints it)
 agent-bridge install | uninstall [--hooks|--purge]
 agent-bridge start | stop | restart | status
 agent-bridge logs [-f] [-n 100]
 agent-bridge hooks install | remove | status
 agent-bridge doctor
 agent-bridge users [add <name> [--port P] | remove <name>]   # other macOS accounts for /user
-agent-bridge passkey [set [--hour H] | off | status]          # daily passkey lock
+agent-bridge passkey [set [--hour H] [--passkey-stdin] | off | status]   # daily passkey lock
 agent-bridge run            # foreground, for development
 ```
 
@@ -170,6 +194,8 @@ and call it from anywhere.
 
 ```
 Phone ── Telegram ──► bot (long polling, on your Mac)
+  │                     ├─ passkey gate: while locked, only the passkey gets through
+  │                     ├─ /user: other macOS accounts' bridges, reached over 127.0.0.1 (relay token)
   │                     ├─► Claude Code session per project (Claude Agent SDK)
   │                     │     ├─ plans, checklist, complex work
   │                     │     ├─ delegate_to_cursor ─► cursor-agent (small edits) ─► Claude reviews the diff
@@ -229,6 +255,9 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 Start with **`agent-bridge doctor`**. Common fixes are in [docs/troubleshooting.md](docs/troubleshooting.md):
 a bot that doesn't answer, a black live screen, permissions that don't stick, links that won't open on the
 phone, and the Mac sleeping.
+
+Forgot your passkey? Set a new one on the Mac with `agent-bridge passkey set` (or remove it with
+`agent-bridge passkey off`). Too many wrong tries pause unlocking for 15 minutes.
 
 ## Uninstall
 

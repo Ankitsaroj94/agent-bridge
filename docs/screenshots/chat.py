@@ -137,3 +137,18 @@ SCREENS["chat-files"] = page([
         "Tap = click · long-press = right-click · ✋ Drag and ↕️ Scroll modes in the toolbar · pinch to zoom.",
         [["~📺 Open live screen"], ["🛑 End remote"]]),
 ])
+
+# Used by the hero image only: the daily passkey and switching Mac accounts.
+SCREENS["chat-secure"] = page([
+    bot("🌅 New day: fresh sessions in every project, remote screen closed.\n🔒 Send your passkey to start.",
+        t="05:00"),
+    bot("🔓 Unlocked until 05:00. Send /help to see what I can do.", t="09:12"),
+    me("/user", t="09:12"),
+    bot("👤 <b>Mac accounts</b>: tap one to send it your tasks, projects, /sh, /git and files.\n"
+        "✅ <b>work</b>: 🖥 on screen\n<b>personal</b>: 🟢 running", [["✅ work"], ["personal"]], t="09:12"),
+    bot("👤 Now working as <b>personal</b>: tasks, projects, /sh, /git and files go to that account.",
+        t="09:13"),
+    me("/sh whoami", t="09:13"),
+    bot("👤 <b>personal</b> · ✅ <code>whoami</code> (exit 0)\n<pre>personal</pre>", t="09:13"),
+])
+HERO_ONLY = {"chat-secure"}  # rendered for the hero, not saved as their own README images

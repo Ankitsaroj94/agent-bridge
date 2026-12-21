@@ -1,6 +1,7 @@
 """Regenerates docs/images/*.png with headless Chrome.
 
-    uv run python docs/screenshots/make_screenshots.py
+    uv run python docs/screenshots/make_screenshots.py           # everything
+    uv run python docs/screenshots/make_screenshots.py --hero    # only docs/images/hero.png
 
 - Telegram screens: mockups rendered from the bot's real message text (docs/screenshots/chat.py).
 - Web pages (folder share, upload, remote screen): the real pages served by the real web server,
@@ -85,13 +86,55 @@ $ █</div></div>
 <i style="background:#a855f7"></i><i style="background:#64748b"></i></div></body></html>"""
 
 HERO = """<!doctype html><html><head><meta charset="utf-8"><style>
-*{margin:0;box-sizing:border-box}body{width:1600px;height:900px;overflow:hidden;font-family:-apple-system,system-ui;
-background:radial-gradient(circle at 20% 10%,#1f3b63,#0b1220 60%);color:#fff;display:flex;flex-direction:column;align-items:center}
-h1{font-size:54px;margin-top:46px;letter-spacing:-1px}p{color:#a9b6c8;font-size:22px;margin:10px 0 34px}
-.row{display:flex;gap:44px;align-items:flex-start}.row img{width:300px;border-radius:34px;
-box-shadow:0 30px 80px rgba(0,0,0,.55);border:8px solid #1c1f26}.row img:nth-child(2){margin-top:-18px}
-</style></head><body><h1>🤖 Agent Bridge</h1><p>Claude Code, Cursor and your Mac, from Telegram.</p>
-<div class="row">IMGS</div></body></html>"""
+*{margin:0;box-sizing:border-box}
+body{width:1600px;height:900px;overflow:hidden;font-family:-apple-system,"SF Pro Display",system-ui,sans-serif;color:#f3f6fb;
+  background:#080c16;position:relative}
+.glow{position:absolute;border-radius:50%;filter:blur(90px);opacity:.55}
+.g1{width:620px;height:620px;left:930px;top:90px;background:#c2410c;opacity:.28}
+.g2{width:560px;height:560px;left:1130px;top:330px;background:#6d28d9;opacity:.32}
+.g3{width:700px;height:500px;left:-200px;top:-180px;background:#1d4ed8;opacity:.22}
+.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:48px 48px;
+  mask-image:radial-gradient(ellipse at 30% 40%,#000 30%,transparent 75%)}
+.left{position:absolute;left:96px;top:0;bottom:0;width:700px;display:flex;flex-direction:column;justify-content:center}
+.badge{align-self:flex-start;font-size:15px;font-weight:600;color:#c7d2fe;background:rgba(99,102,241,.14);
+  border:1px solid rgba(129,140,248,.35);border-radius:999px;padding:7px 15px;letter-spacing:.2px}
+h1{font-size:92px;line-height:1;font-weight:800;letter-spacing:-3px;margin:26px 0 22px;
+  background:linear-gradient(100deg,#fff 30%,#fdba74 70%,#c4b5fd);-webkit-background-clip:text;color:transparent}
+.tag{font-size:29px;line-height:1.35;color:#c3cede;font-weight:500;max-width:640px}
+.tag b{color:#fff;font-weight:700}
+.feats{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin-top:40px;max-width:650px}
+.f{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600;color:#e7edf6;background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:13px 16px}
+.f span{font-size:21px;width:26px;text-align:center}
+.foot{margin-top:34px;font-size:16px;color:#8391a7;display:flex;gap:18px}
+.foot b{color:#aab6c8;font-weight:600}
+.phone{position:absolute;width:330px;border-radius:56px;padding:11px;background:#05070b;
+  box-shadow:0 0 0 2px #2b3140,0 0 0 9px #11151d,0 0 0 10px #343b4b,0 50px 120px rgba(0,0,0,.65)}
+.phone img{display:block;width:100%;border-radius:45px}
+.phone:after{content:"";position:absolute;top:17px;left:50%;width:92px;height:22px;margin-left:-46px;
+  border-radius:14px;background:#000}
+.back{left:925px;top:118px;transform:rotate(-7deg);filter:brightness(.82) saturate(.9)}
+.front{left:1180px;top:62px;transform:rotate(3deg)}
+</style></head><body>
+<div class="glow g3"></div><div class="glow g1"></div><div class="glow g2"></div><div class="grid"></div>
+<div class="left">
+  <div class="badge">Open source · runs on your Mac · no cloud</div>
+  <h1>Agent Bridge</h1>
+  <div class="tag">Run <b>Claude Code</b> and <b>Cursor</b> on your Mac from <b>Telegram</b>. Approve, watch and steer them from your phone.</div>
+  <div class="feats">
+    <div class="f"><span>🔐</span>Approvals from your phone</div>
+    <div class="f"><span>🖥</span>Your Mac sessions, live</div>
+    <div class="f"><span>📂</span>Files of any size</div>
+    <div class="f"><span>📺</span>Live remote screen</div>
+    <div class="f"><span>🔑</span>Daily passkey lock</div>
+    <div class="f"><span>👥</span>Every Mac account, one bot</div>
+  </div>
+  <div class="foot"><span><b>macOS 14+</b></span><span>·</span><span>Telegram ⇄ Mac over Tailscale</span><span>·</span><span>MIT</span></div>
+</div>
+<div class="phone back"><img src="BACK"></div>
+<div class="phone front"><img src="FRONT"></div>
+</body></html>"""
 
 
 async def web_shots(tmp: Path) -> None:
@@ -151,30 +194,46 @@ async def web_shots(tmp: Path) -> None:
         await srv.stop()
 
 
+def make_hero(tmp: Path) -> None:
+    """Two phones (full-resolution mockups) beside the title, rendered at 2x and scaled to 1600x900."""
+    from chat import SCREENS
+
+    pngs = {}
+    for name in ("chat-task", "chat-secure"):
+        html_file = tmp / f"hero-{name}.html"
+        html_file.write_text(SCREENS[name])
+        pngs[name] = tmp / f"hero-{name}.png"
+        shot(html_file.as_uri(), pngs[name])
+    hero = tmp / "hero.html"
+    hero.write_text(HERO.replace("FRONT", pngs["chat-task"].as_uri()).replace("BACK", pngs["chat-secure"].as_uri()))
+    shot(hero.as_uri(), OUT / "hero.png", 1600, 900, 2, 1500)
+    subprocess.run(["sips", "--resampleWidth", "2000", str(OUT / "hero.png")], capture_output=True, check=False)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    from chat import SCREENS
+    from chat import HERO_ONLY, SCREENS
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
-        print("Telegram mockups:")
-        for name, html_text in SCREENS.items():
-            p = tmp / f"{name}.html"
-            p.write_text(html_text)
-            shot(p.as_uri(), OUT / f"{name}.png")
-        print("Web pages (demo data):")
-        os.environ.setdefault("AGENT_BRIDGE_SESSION", "1")
-        asyncio.run(web_shots(tmp))
+        if "--hero" not in sys.argv:
+            print("Telegram mockups:")
+            for name, html_text in SCREENS.items():
+                if name in HERO_ONLY:
+                    continue
+                p = tmp / f"{name}.html"
+                p.write_text(html_text)
+                shot(p.as_uri(), OUT / f"{name}.png")
+            print("Web pages (demo data):")
+            os.environ.setdefault("AGENT_BRIDGE_SESSION", "1")
+            asyncio.run(web_shots(tmp))
+            # shrink: 2x captures are large
+            for p in OUT.glob("*.png"):
+                if p.name != "hero.png":
+                    subprocess.run(["sips", "--resampleWidth", "645" if "remote" not in p.name else "1100", str(p)],
+                                   capture_output=True, check=False)
         print("Hero:")
-        imgs = "".join(f'<img src="{(OUT / n).as_uri()}">' for n in ("chat-task.png", "chat-local.png", "chat-files.png"))
-        hero = tmp / "hero.html"
-        hero.write_text(HERO.replace("IMGS", imgs))
-        shot(hero.as_uri(), OUT / "hero.png", 1600, 900, 1, 1500)
-    # shrink: 2x captures are large
-    for p in OUT.glob("*.png"):
-        if p.name != "hero.png":
-            subprocess.run(["sips", "--resampleWidth", "645" if "remote" not in p.name else "1100", str(p)],
-                           capture_output=True, check=False)
+        make_hero(tmp)
 
 
 if __name__ == "__main__":
